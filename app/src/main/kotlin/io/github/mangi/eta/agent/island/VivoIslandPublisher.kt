@@ -63,6 +63,15 @@ internal object VivoIslandPublisher {
     /** 岛只显示 showTime 秒，心跳要按间隔重投递才能续期；同内容也别刷太勤。 */
     private const val RESEND_AFTER_MS = 5_000L
 
+    @Volatile
+    private var currentState: String = ""
+
+    fun currentState(): String = currentState
+
+    private fun writeState(content: String) {
+        currentState = content
+    }
+
     fun publish(context: Context, content: String, showSeconds: Int) {
         if (content.isBlank()) return
         ensureIslandProcess()
@@ -70,6 +79,7 @@ internal object VivoIslandPublisher {
         if (content == lastContent && now - lastPublishedAt < RESEND_AFTER_MS) return
         lastContent = content
         lastPublishedAt = now
+        writeState(content)
         runCatching {
             TARGET_PACKAGES.forEach { target ->
                 context.sendBroadcast(
@@ -103,6 +113,7 @@ internal object VivoIslandPublisher {
     fun hide(context: Context) {
         if (lastContent == null) return
         lastContent = null
+        writeState("")
         runCatching {
             TARGET_PACKAGES.forEach { target ->
                 context.sendBroadcast(

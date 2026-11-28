@@ -225,6 +225,13 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/eta_file_paths" />
         </provider>
+
+        <!-- ETA-FORK: 超级岛状态。vivo 小 V 进程里的桥轮询这个 provider，
+             广播在这个 ROM 上投递不到（系统日志 Enqueued broadcast: 0 个接收者）。 -->
+        <provider
+            android:name=".agent.island.IslandStateProvider"
+            android:authorities="${applicationId}.islandstate"
+            android:exported="true" />
     </application>
 
 </manifest>

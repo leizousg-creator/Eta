@@ -12,6 +12,8 @@ import android.graphics.Color
 import android.graphics.drawable.Icon
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import io.github.libxposed.api.XposedModule
 import io.github.mangi.eta.core.ModuleLogger
 import io.github.mangi.eta.hook.support.HookInstallation
@@ -51,6 +53,11 @@ internal object VivoIslandNotifyBridge {
     private const val EXTRA_TOKEN = "eta_vivo_notification_token"
     private const val TOKEN = "eta-vivo-island"
 
+    /** 与 [io.github.mangi.eta.agent.island.IslandStateProvider] 保持一致。 */
+    private const val PROVIDER_URI = "content://io.github.mangi.eta.islandstate/status"
+    private const val COLUMN_STATUS = "status"
+    private const val POLL_INTERVAL_MS = 3_000L
+
     fun install(
         module: XposedModule,
         rootLogger: ModuleLogger,
@@ -80,13 +87,54 @@ internal object VivoIslandNotifyBridge {
                     if (context == null) {
                         logger.warn("island 通知桥：拿不到小 V Context，跳过")
                     } else {
-                        registerReceiver(context.applicationContext, logger)
+                        val appContext = context.applicationContext
+                        registerReceiver(appContext, logger)
+                        startPolling(appContext, logger)
                     }
                 }.onFailure { logger.warn("island 通知桥挂载失败: ${it.javaClass.simpleName}") }
                 result
             }
         }
     }
+
+    /**
+     * 每 3 秒查一次 Eta 的 IslandStateProvider。
+     *
+     * 为什么不用广播：实测 Eta（普通应用）和 shell 发过来的广播，系统都记成
+     * `Enqueued broadcast … : 0` 个接收者，尽管 dumpsys 里能看到我们注册的 filter；
+     * 用状态文件也不行——`/data/local/tmp` 是 shell_data_file，system_app 读不到。
+     */
+    private fun startPolling(context: Context, logger: ModuleLogger) {
+        val handler = Handler(Looper.getMainLooper())
+        var last = ""
+        val loop = object : Runnable {
+            override fun run() {
+                runCatching {
+                    val text = queryState(context) ?: ""
+                    if (text != last) {
+                        last = text
+                        if (text.isEmpty()) cancel(context) else post(context, text, 10)
+                    }
+                }.onFailure { logger.warn("island 状态轮询失败: ${it.javaClass.simpleName}") }
+                handler.postDelayed(this, POLL_INTERVAL_MS)
+            }
+        }
+        handler.postDelayed(loop, 1_500L)
+        logger.warn("island 状态轮询已启动: $PROVIDER_URI")
+    }
+
+    /** 读 Eta 的 IslandStateProvider；Eta 进程不在时 query 会失败，返回 null 表示跳过这轮。 */
+    private fun queryState(context: Context): String? = runCatching {
+        context.contentResolver.query(
+            android.net.Uri.parse(PROVIDER_URI),
+            arrayOf(COLUMN_STATUS),
+            null,
+            null,
+            null,
+        )?.use { cursor ->
+            if (cursor.moveToFirst()) cursor.getString(0).orEmpty() else null
+        }
+    }.getOrNull()
 
     private fun registerReceiver(context: Context, logger: ModuleLogger) {
         val filter = IntentFilter().apply {
