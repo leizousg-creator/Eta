@@ -38,6 +38,16 @@ internal object AutoBackup {
     private const val FOLDER = "EtaAutoBackup"
     private const val PREFIX = "eta-auto-"
 
+    /**
+     * 备份内容是 [EtaBackupRepository.export] 写出的 JSON 流，**不是 zip**。
+     *
+     * 早先这里写成 `.zip` + `application/zip`，结果恢复入口按
+     * `application/json` / `text/plain` 过滤，选择器里根本看不到这些文件——
+     * 用户能导出却不能恢复。后缀与 MIME 必须和真实内容一致。
+     */
+    private const val SUFFIX = ".eta-backup.json"
+    private const val MIME = "application/json"
+
     fun isEnabled(context: Context): Boolean = prefs(context).getBoolean(KEY_ENABLED, true)
 
     fun setEnabled(context: Context, enabled: Boolean) {
@@ -69,7 +79,7 @@ internal object AutoBackup {
 
     private suspend fun run(app: Context, now: Long): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
-            val name = PREFIX + SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date(now)) + ".zip"
+            val name = PREFIX + SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date(now)) + SUFFIX
             val uri = createEntry(app, name) ?: error("MediaStore 拒绝创建：$name")
             try {
                 app.contentResolver.openOutputStream(uri)?.use { output ->
@@ -90,7 +100,7 @@ internal object AutoBackup {
     private fun createEntry(app: Context, name: String): Uri? {
         val values = ContentValues().apply {
             put(MediaStore.Downloads.DISPLAY_NAME, name)
-            put(MediaStore.Downloads.MIME_TYPE, "application/zip")
+            put(MediaStore.Downloads.MIME_TYPE, MIME)
             put(
                 MediaStore.Downloads.RELATIVE_PATH,
                 Environment.DIRECTORY_DOWNLOADS + "/" + FOLDER,

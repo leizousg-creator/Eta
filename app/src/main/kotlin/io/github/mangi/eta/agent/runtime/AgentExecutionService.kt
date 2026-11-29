@@ -16,7 +16,6 @@ import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.overlay.AgentOverlayStatus
 import io.github.mangi.eta.agent.overlay.localizedText
 import io.github.mangi.eta.agent.island.VivoCapsuleExtras
-import io.github.mangi.eta.agent.island.VivoIslandPublisher
 import io.github.mangi.eta.core.AndroidAgentLogger
 import io.github.mangi.eta.core.safeLogType
 import io.github.mangi.eta.ui.MainActivity
@@ -181,14 +180,8 @@ internal class AgentExecutionService : Service() {
             null
         }
         if (islandText != null) {
-            // extras 那条路在第三方应用上会被 NMS 剥掉子 Bundle，留着只做兜底。
+            // 3.4.4 实测可行的唯一路径：把 superx 字段写进通知 extras。
             VivoCapsuleExtras.apply(this, builder, islandText)
-            // 真正能出岛的是这条：岛进程里的 bridge 直接投递 AtomIslandsBean。
-            VivoIslandPublisher.publish(this, islandText, VivoCapsuleExtras.CAPSULE_SHOW_SECONDS)
-        } else if (!hasActiveTask) {
-            // 只有真的没有任务时才删岛。GUI 接管顶部（suppressLiveUpdate）只是让位不更新，
-            // 删掉会造成岛一闪一闪：日志里 islandData 在 {} 和 {eta_agent_task=…} 之间反复跳。
-            VivoIslandPublisher.hide(this)
         }
 
         // 只有 Agent run 在跑、且当前未由 GUI 悬浮窗接管顶部视觉位时才申请提升为 Live Update；
