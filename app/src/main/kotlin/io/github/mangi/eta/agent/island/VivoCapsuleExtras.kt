@@ -31,8 +31,15 @@ internal object VivoCapsuleExtras {
     private const val KEY_ISLAND = "notification.superx.island"
     private const val CAPSULE_TITLE = "Eta"
 
-    /** 岛卡片的停留秒数；运行期间每次通知更新都会续期。调整体验时只改这里。 */
-    const val CAPSULE_SHOW_SECONDS = 8
+    /**
+     * 岛卡片的停留秒数。
+     *
+     * 3.4.4 用的是 8 秒 + 6 秒心跳续期，但实测系统对「内容完全相同」的重复通知会去重，
+     * 不会重置这个计时器（mUpdateTimeMs 在变、islandData 却不再出现），
+     * 于是首次建岛 8 秒后就消失、以后不再出现。
+     * 这里直接给一个足够长的窗口，让任务期间岛一直挂着；任务结束时通知被取消，岛随之撤掉。
+     */
+    const val CAPSULE_SHOW_SECONDS = 30
 
     /**
      * 只在 vivo 系（含 iQOO）启用。
