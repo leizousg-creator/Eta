@@ -182,6 +182,9 @@ internal class AgentExecutionService : Service() {
         if (islandText != null) {
             // 3.4.4 实测可行的唯一路径：把 superx 字段写进通知 extras。
             VivoCapsuleExtras.apply(this, builder, islandText)
+            // 岛卡片显示的是通知的 largeIcon：给它彩色的应用图标，
+            // 收起后的胶囊走 ic_notification（单色镂空），两者的分工与官方一致。
+            launcherLargeIcon()?.let { icon -> builder.setLargeIcon(icon) }
         }
 
         // 只有 Agent run 在跑、且当前未由 GUI 悬浮窗接管顶部视觉位时才申请提升为 Live Update；
@@ -190,7 +193,8 @@ internal class AgentExecutionService : Service() {
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA
         ) {
             builder
-                .setStyle(Notification.BigTextStyle().bigText(""))
+                // bigText 给空串时系统会在卡片中间留一条纯白横条；填上当前动作就消失。
+                .setStyle(Notification.BigTextStyle().bigText(status.shortText()))
                 .setShortCriticalText(status.shortText())
             if (startedAtSnapshot > 0L) {
                 builder
@@ -206,8 +210,32 @@ internal class AgentExecutionService : Service() {
         return builder.build()
     }
 
-    /** 状态栏胶囊约 7 个字符可完整显示；更长时只取动作，具体目标留在应用内。 */
-    private fun AgentOverlayStatus.shortText(): String = when (this) {
+    /**
+     * 岛卡片显示的是通知的 largeIcon。这里按自适应图标的方式把彩色图标铺成白底位图，
+     * 与桌面上看到的应用图标一致；收起后的胶囊走 ic_notification（单色镂空）。
+     */
+    private fun launcherLargeIcon(): android.graphics.Bitmap? = runCatching {
+        val size = resources.getDimensionPixelSize(android.R.dimen.notification_large_icon_width)
+            .coerceAtLeast(192)
+        val bitmap = android.graphics.Bitmap.createBitmap(
+            size,
+            size,
+            android.graphics.Bitmap.Config.ARGB_8888,
+        )
+        val canvas = android.graphics.Canvas(bitmap)
+        canvas.drawColor(android.graphics.Color.WHITE)
+        getDrawable(R.drawable.ic_launcher_background)?.let { drawable ->
+            drawable.setBounds(0, 0, size, size)
+            drawable.draw(canvas)
+        }
+        getDrawable(R.drawable.ic_launcher_foreground)?.let { drawable ->
+            drawable.setBounds(0, 0, size, size)
+            drawable.draw(canvas)
+        }
+        bitmap
+    }.getOrNull()
+
+    /** 状态栏胶囊约 7 个字符可完整显示；更长时只取动作，具体目标留在应用内。 */    private fun AgentOverlayStatus.shortText(): String = when (this) {
         is AgentOverlayStatus.RunningTool, is AgentOverlayStatus.HostedToolRunning -> getString(R.string.execution_chip_running)
         AgentOverlayStatus.Paused -> getString(R.string.overlay_paused)
         AgentOverlayStatus.Stopping -> getString(R.string.overlay_stopping)

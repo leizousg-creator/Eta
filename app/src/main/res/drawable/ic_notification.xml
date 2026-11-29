@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- 通知/胶囊图标：与 ic_launcher_monochrome 同源的单色圆球 + evenOdd 镂空双眼，
+     缩放到 108 视口中间的安全区（直径约 70），配合 24dp 使用时不会被裁。
+     岛卡片用的是 largeIcon（彩色应用图标），这里是收起的胶囊用的。 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
@@ -7,8 +10,8 @@
     <group
         android:pivotX="48.5"
         android:pivotY="71.5"
-        android:scaleX="1.05"
-        android:scaleY="1.05"
+        android:scaleX="0.85"
+        android:scaleY="0.85"
         android:translateX="5.5"
         android:translateY="-17.5">
         <path
