@@ -151,10 +151,19 @@ internal class AgentExecutionService : Service() {
         )
         val taskCount = if (activeRunCount > 0) activeRunCount else leases.count()
         val headline = executionHeadline(this, status, taskCount)
+        // 正文必须始终有内容：岛卡片要靠 notification 的 android.text 渲染，
+        // 只在 status == null 时设 contentText 会让插件拿不到文本而不建卡。
+        val summary = resources.getQuantityString(R.plurals.execution_summary, taskCount, taskCount)
+        val contentText = when {
+            status == null -> summary
+            taskCount <= 1 -> status.localizedText(resources)
+            else -> "$summary · ${status.localizedText(resources)}"
+        }
         val builder = Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_notification)
             .setColor(BRAND_COLOR)
             .setContentTitle(headline)
+            .setContentText(contentText)
             .setContentIntent(open)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
@@ -165,7 +174,6 @@ internal class AgentExecutionService : Service() {
                 .addAction(Notification.Action.Builder(null, getString(R.string.execution_action_stop), stop).build())
         } else {
             builder
-                .setContentText(resources.getQuantityString(R.plurals.execution_summary, taskCount, taskCount))
                 .addAction(Notification.Action.Builder(null, getString(R.string.execution_stop), stop).build())
         }
 
@@ -204,8 +212,6 @@ internal class AgentExecutionService : Service() {
             }
             // 请求方法从 API 36.1 才公开；标准 extra 也可供支持该协议的 API 36 系统读取。
             builder.extras.putBoolean("android.requestPromotedOngoing", true)
-        } else if (status != null) {
-            builder.setContentText(resources.getQuantityString(R.plurals.execution_summary, taskCount, taskCount))
         }
         return builder.build()
     }
