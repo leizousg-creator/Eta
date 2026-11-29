@@ -176,11 +176,13 @@ internal object VivoIslandNotifyBridge {
 
     private fun iconFor(context: Context): Icon {
         // 只能用小 V 自己的资源：跨包按 Eta 的资源 id 取图在系统进程里不一定解得开。
-        val resId = context.resources.getIdentifier(
+        // 旧版跑通时用的就是这几个名字。
+        val resId = listOf(
+            "phone_gpt_execute_left_icon",
             "vivo_push_ard13_notifyicon",
-            "drawable",
-            context.packageName,
-        ).takeIf { it != 0 } ?: context.applicationInfo.icon
+        ).firstNotNullOfOrNull { name ->
+            context.resources.getIdentifier(name, "drawable", context.packageName).takeIf { it != 0 }
+        } ?: context.applicationInfo.icon
         return Icon.createWithResource(context.packageName, resId)
     }
 
@@ -205,6 +207,11 @@ internal object VivoIslandNotifyBridge {
             putCharSequence("notification.superx.baseInfos.content", detail)
             putInt("notification.superx.baseInfos.generatingStatus", 1)
             putInt("notification.superx.baseInfos.subInfo", 2)
+            // 旧版在这里给了「停止」按钮，字段缺一个系统就可能整条判成非 superx。
+            putString("notification.superx.baseInfos.subText", "停止")
+            putInt("notification.superx.baseInfos.subTextColor", Color.WHITE)
+            putInt("notification.superx.baseInfos.subCapsuleBgColor", Color.rgb(62, 85, 190))
+            putParcelable("notification.superx.baseInfos.subInfoClickResp", open)
         }
         val island = Bundle().apply {
             putInt("island.superx.leftTemplate", 1)
@@ -235,6 +242,7 @@ internal object VivoIslandNotifyBridge {
                 Bundle().apply {
                     putCharSequence("island.superx.rightInfo.capsuleContent", detail)
                     putInt("island.superx.rightInfo.capsuleBgColor", Color.rgb(62, 85, 190))
+                    putParcelable("island.superx.rightInfo.clickResp", open)
                 },
             )
             putBundle("island.superx.baseInfos", base)
@@ -264,6 +272,9 @@ internal object VivoIslandNotifyBridge {
                 "notification.superx.shortInfos",
                 Bundle().apply {
                     putParcelable("notification.superx.shortInfos.icon", icon)
+                    putParcelable("notification.superx.shortInfos.image", icon)
+                    putParcelable("notification.superx.shortInfos.imageClickResp", open)
+                    putParcelable("notification.superx.shortInfos.OriginBImage", icon)
                     putCharSequence("notification.superx.shortInfos.coreInfoShort", detail)
                     putCharSequence("notification.superx.shortInfos.describeShort", TITLE)
                 },
