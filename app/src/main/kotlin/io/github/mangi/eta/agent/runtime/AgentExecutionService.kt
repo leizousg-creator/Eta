@@ -171,10 +171,10 @@ internal class AgentExecutionService : Service() {
 
         // 原子岛：同一份通知的另一种呈现。岛和 promoted ongoing 同时开，顶部会出现两个胶囊，
         // 所以有岛时不申请 Live Update；GUI 悬浮窗接管顶部视觉位时同样让位。
+        // 与 3.4.4 一致：只要真有任务在跑就上岛，不看 suppressLiveUpdate。
+        // 那个标志是给 Live Update 用的，拿它门控岛会导致一调用 GUI 工具岛就被撤掉。
         val hasActiveTask = activeRunCount > 0 || leases.count() > 0
-        val islandText = if (status != null && !suppressLiveUpdate && VivoCapsuleExtras.isSupported() &&
-            hasActiveTask
-        ) {
+        val islandText = if (status != null && VivoCapsuleExtras.isSupported() && hasActiveTask) {
             status.shortText()
         } else {
             null
