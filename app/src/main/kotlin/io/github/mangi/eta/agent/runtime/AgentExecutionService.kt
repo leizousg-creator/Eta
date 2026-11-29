@@ -177,32 +177,24 @@ internal class AgentExecutionService : Service() {
                 .addAction(Notification.Action.Builder(null, getString(R.string.execution_stop), stop).build())
         }
 
-        // 原子岛：同一份通知的另一种呈现。岛和 promoted ongoing 同时开，顶部会出现两个胶囊，
-        // 所以有岛时不申请 Live Update；GUI 悬浮窗接管顶部视觉位时同样让位。
-        // 与 3.4.4 一致：只要真有任务在跑就上岛，不看 suppressLiveUpdate。
-        // 那个标志是给 Live Update 用的，拿它门控岛会导致一调用 GUI 工具岛就被撤掉。
+        // 原子岛走 Android 16 的 Live Update：vivo 会把 promoted ongoing 的通知
+        // 自动渲染成岛胶囊。官方 Eta AI 4.0.0 就是这么做的——
+        // 它的 dex 里没有任何 superx/island 字符串，只有
+        // ProgressStyle + setShortCriticalText + android.requestPromotedOngoing。
         val hasActiveTask = activeRunCount > 0 || leases.count() > 0
-        val islandText = if (status != null && VivoCapsuleExtras.isSupported() && hasActiveTask) {
-            status.shortText()
-        } else {
-            null
-        }
-        if (islandText != null) {
-            // 3.4.4 实测可行的唯一路径：把 superx 字段写进通知 extras。
-            // 注意不要在这里 setLargeIcon：3.4.4 的通知没有 largeIcon，
-            // 岛卡片的应用图标是系统自己取的；带上 largeIcon 会走另一套渲染分支。
-            VivoCapsuleExtras.apply(this, builder, islandText)
-        }
-
-        // 只有 Agent run 在跑、且当前未由 GUI 悬浮窗接管顶部视觉位时才申请提升为 Live Update；
-        // GUI 运行或虚拟屏微缩镜显示期间退回普通前台通知，避免顶部同时出现两个胶囊冲突。
-        if (status != null && islandText == null && !suppressLiveUpdate &&
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA
-        ) {
-            builder
-                // bigText 给空串时系统会在卡片中间留一条纯白横条；填上当前动作就消失。
-                .setStyle(Notification.BigTextStyle().bigText(status.shortText()))
-                .setShortCriticalText(status.shortText())
+        if (status != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
+            if (hasActiveTask && VivoCapsuleExtras.isSupported()) {
+                // 运行中：不确定进度条形态，岛内显示 shortText，默认 30 秒后自动收起
+                builder
+                    .setStyle(Notification.ProgressStyle().setProgressIndeterminate(true))
+                    .setOngoing(true)
+                    .setShortCriticalText(status.shortText())
+                    .setTimeoutAfter(LIVE_UPDATE_TIMEOUT_MS)
+            } else {
+                builder
+                    .setStyle(Notification.BigTextStyle().bigText(status.shortText()))
+                    .setShortCriticalText(status.shortText())
+            }
             if (startedAtSnapshot > 0L) {
                 builder
                     .setWhen(startedAtSnapshot)
@@ -215,7 +207,8 @@ internal class AgentExecutionService : Service() {
         return builder.build()
     }
 
-    /** 状态栏胶囊约 7 个字符可完整显示；更长时只取动作，具体目标留在应用内。 */    private fun AgentOverlayStatus.shortText(): String = when (this) {
+    /** 状态栏胶囊约 7 个字符可完整显示；更长时只取动作，具体目标留在应用内。 */
+    private fun AgentOverlayStatus.shortText(): String = when (this) {
         is AgentOverlayStatus.RunningTool, is AgentOverlayStatus.HostedToolRunning -> getString(R.string.execution_chip_running)
         AgentOverlayStatus.Paused -> getString(R.string.overlay_paused)
         AgentOverlayStatus.Stopping -> getString(R.string.overlay_stopping)
@@ -231,6 +224,9 @@ internal class AgentExecutionService : Service() {
 
         /** 原子岛续期间隔：必须小于 [VivoCapsuleExtras.CAPSULE_SHOW_SECONDS]。 */
         private const val CAPSULE_HEARTBEAT_MS = 6000L
+
+        /** Live Update 的存活窗口，与官方 Eta AI 4.0.0 一致（0x7530 = 30000ms）。 */
+        private const val LIVE_UPDATE_TIMEOUT_MS = 30_000L
         private val leases = ExecutionLeaseRegistry()
         private val ownerSequence = AtomicLong()
         private val mainHandler = Handler(Looper.getMainLooper())
