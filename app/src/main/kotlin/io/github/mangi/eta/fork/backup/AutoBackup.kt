@@ -59,12 +59,51 @@ internal object AutoBackup {
     fun intervalHours(): Int = (INTERVAL_MS / (60 * 60 * 1000)).toInt()
 
     /** 到期就备份一次；未开启、未到期或正在跑都直接返回。 */
-    suspend fun maybeRun(context: Context): Result<String> {
-        val app = context.applicationContext
+    /**
+     * 把历史自动备份里「内容是 JSON 但后缀是 .zip」的文件改名成 .eta-backup.json。
+     *
+     * 早期版本用 `.zip` + `application/zip` 写文件，恢复入口按 MIME 过滤（只看
+     * json/text），这些文件在系统选择器里根本不可见——用户有备份却恢复不了。
+     * 备份内容是 [EtaBackupRepository.export] 的 JSON 流，从来不是压缩包，
+     * 所以直接改名即可，不需要解包。
+     */
+    private fun migrateLegacyZipFiles() {
+        runCatching {
+            val dir = java.io.File(
+                Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
+                FOLDER,
+            )
+            if (!dir.isDirectory) return
+            dir.listFiles()?.forEach { file ->
+                if (!file.isFile || !file.name.endsWith(".zip", ignoreCase = true)) return@forEach
+                val head = runCatching {
+                    file.inputStream().use { input ->
+                        val buffer = ByteArray(32)
+                        val read = input.read(buffer)
+                        if (read > 0) String(buffer, 0, read, Charsets.UTF_8) else ""
+                    }
+                }.getOrDefault("")
+                if (!head.startsWith("{\"format\":\"eta-backup\"")) return@forEach
+                val target = java.io.File(
+                    file.parentFile,
+                    file.name.removeSuffix(".zip").removeSuffix(".ZIP") + SUFFIX,
+                )
+                if (target.exists()) return@forEach
+                if (file.renameTo(target)) {
+                    Log.i(TAG, "legacy backup renamed: ${target.name}")
+                }
+            }
+        }.onFailure { Log.w(TAG, "migrate legacy backups failed: ${it.javaClass.simpleName}") }
+    }
+
+    suspend fun maybeRun(context: Context): Result<String> {        val app = context.applicationContext
         // 单元测试（Robolectric）会创建 Application，若在这里导出会往 cacheDir 埋临时文件，
         // 干扰 EtaBackupStreamingTest 对「导出后无残留」的断言。
         if (isTestEnvironment()) return Result.success("skipped: test env")
         if (!isEnabled(app)) return Result.success("skipped: disabled")
+        // 历史自动备份被命名成 .zip（内容其实是 JSON），恢复入口按 MIME 过滤时看不到，
+        // 每次启动尝试把这类文件改回 .eta-backup.json。
+        migrateLegacyZipFiles()
         val now = System.currentTimeMillis()
         val last = lastBackupAt(app)
         if (last > 0 && now - last < INTERVAL_MS) {

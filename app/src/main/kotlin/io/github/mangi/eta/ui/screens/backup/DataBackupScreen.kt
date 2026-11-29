@@ -193,7 +193,7 @@ internal fun DataBackupScreen(
                     title = stringResource(R.string.data_backup_import),
                     enabled = !busy,
                     onClick = {
-                        importLauncher.launch(arrayOf("application/json", "text/plain"))
+                        importLauncher.launch(arrayOf("*/*"))
                     },
                 )
             }
