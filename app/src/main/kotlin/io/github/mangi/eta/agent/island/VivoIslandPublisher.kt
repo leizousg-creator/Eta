@@ -19,13 +19,15 @@ import android.os.SystemClock
  */
 internal object VivoIslandPublisher {
 
-    private const val TARGET_PACKAGE = "com.vivo.systemuiplugin"
-
     /**
-     * 超级岛通知必须借小 V 的身份发（见 VivoIslandNotifyBridge 的注释），
-     * 岛进程那条桥接作为次选一起发，两边谁在就谁处理。
+     * 只发给小 V。
+     *
+     * 岛进程那条桥接（VivoIslandBridge）已经停用：它能把 bean 塞进
+     * `mAtomIslandReceivers`，但渲染时 `businessLoader` 为 null 会直接崩掉岛进程
+     * （`AtomIslandLoader.generateLeftIslandView ... on a null object reference`），
+     * 顺带把系统侧的岛状态搞乱。
      */
-    private val TARGET_PACKAGES = listOf("com.vivo.ai.copilot", TARGET_PACKAGE)
+    private val TARGET_PACKAGES = listOf("com.vivo.ai.copilot")
     private const val ACTION_SHOW = "io.github.mangi.eta.island.SHOW"
     private const val ACTION_REMOVE = "io.github.mangi.eta.island.REMOVE"
     private const val EXTRA_ID = "id"
