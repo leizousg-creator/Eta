@@ -182,8 +182,14 @@ internal class AgentExecutionService : Service() {
         // 它的 dex 里没有任何 superx/island 字符串，只有
         // ProgressStyle + setShortCriticalText + android.requestPromotedOngoing。
         val hasActiveTask = activeRunCount > 0 || leases.count() > 0
-        if (status != null && !suppressLiveUpdate && Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
-            if (hasActiveTask && VivoCapsuleExtras.isSupported()) {
+        // vivo 上有活跃任务时让岛优先：suppressLiveUpdate 的原意是「顶部已被 GUI 悬浮窗占用，
+        // Live Update 让位」。但 AgentRuntimeService 把「流体云胶囊可见」也算进了这个标志，
+        // 结果只要 Eta 自己的卡片在，原子岛就永远不出现。这里让岛绕过这条抑制。
+        val islandPreferred = VivoCapsuleExtras.isSupported() && hasActiveTask
+        if (status != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA &&
+            (!suppressLiveUpdate || islandPreferred)
+        ) {
+            if (islandPreferred) {
                 // 运行中：不确定进度条形态，岛内显示 shortText，默认 30 秒后自动收起
                 builder
                     .setStyle(Notification.ProgressStyle().setProgressIndeterminate(true))
@@ -225,8 +231,8 @@ internal class AgentExecutionService : Service() {
         /** 原子岛续期间隔：必须小于 [VivoCapsuleExtras.CAPSULE_SHOW_SECONDS]。 */
         private const val CAPSULE_HEARTBEAT_MS = 6000L
 
-        /** Live Update 的存活窗口，与官方 Eta AI 4.0.0 一致（0x7530 = 30000ms）。 */
-        private const val LIVE_UPDATE_TIMEOUT_MS = 30_000L
+        /** Live Update 存活窗口。对齐那份 4.0.0 fork 的 0x927c0 = 600000ms（10 分钟）。 */
+        private const val LIVE_UPDATE_TIMEOUT_MS = 600_000L
         private val leases = ExecutionLeaseRegistry()
         private val ownerSequence = AtomicLong()
         private val mainHandler = Handler(Looper.getMainLooper())
