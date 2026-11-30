@@ -182,7 +182,7 @@ internal class AgentExecutionService : Service() {
         // 它的 dex 里没有任何 superx/island 字符串，只有
         // ProgressStyle + setShortCriticalText + android.requestPromotedOngoing。
         val hasActiveTask = activeRunCount > 0 || leases.count() > 0
-        if (status != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
+        if (status != null && !suppressLiveUpdate && Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
             if (hasActiveTask && VivoCapsuleExtras.isSupported()) {
                 // 运行中：不确定进度条形态，岛内显示 shortText，默认 30 秒后自动收起
                 builder
