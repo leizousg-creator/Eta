@@ -182,9 +182,7 @@ internal class AgentExecutionService : Service() {
         // 它的 dex 里没有任何 superx/island 字符串，只有
         // ProgressStyle + setShortCriticalText + android.requestPromotedOngoing。
         val hasActiveTask = activeRunCount > 0 || leases.count() > 0
-        // vivo 上有活跃任务时让岛优先：suppressLiveUpdate 的原意是「顶部已被 GUI 悬浮窗占用，
-        // Live Update 让位」。但 AgentRuntimeService 把「流体云胶囊可见」也算进了这个标志，
-        // 结果只要 Eta 自己的卡片在，原子岛就永远不出现。这里让岛绕过这条抑制。
+        // vivo 上有活跃任务时让岛优先（理由见上）。
         val islandPreferred = VivoCapsuleExtras.isSupported() && hasActiveTask
         if (status != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA &&
             (!suppressLiveUpdate || islandPreferred)
@@ -209,6 +207,11 @@ internal class AgentExecutionService : Service() {
             }
             // 请求方法从 API 36.1 才公开；标准 extra 也可供支持该协议的 API 36 系统读取。
             builder.extras.putBoolean("android.requestPromotedOngoing", true)
+        } else if (status != null && islandPreferred) {
+            // Android 15 及以下没有 Live Update（API 36 才有），只能走 vivo 的 superx extras。
+            // 真机验证过：这条在 1015 上确实建出过岛（islandData 里出现我们的通知 key），
+            // 只是 showTime 到期后系统对相同内容去重、不续期，所以窗口设成 30 秒。
+            VivoCapsuleExtras.apply(this, builder, status.shortText())
         }
         return builder.build()
     }
