@@ -141,19 +141,56 @@ internal object VivoIslandBridge {
                 description = "IslandService.onCreate 挂载岛投递",
             ) { chain ->
                 val result = chain.proceed()
-                runCatching {
-                    val service = chain.getThisObject()
-                    val context = (service as? android.app.Service)?.applicationContext
-                    if (context == null) {
-                        logger.warn("island 桥接：拿不到 Service Context，跳过投递")
-                    } else {
-                        islandContext = context
-                        registerReceiver(context, logger)
-                    }
-                }.onFailure { logger.warn("island 桥接挂载失败: ${it.javaClass.simpleName}") }
+                attachIslandService(chain.getThisObject(), logger)
                 result
             }
+
+            // onCreate 常常在 LSPosed 注入之前就跑完了（实测日志顺序：
+            // IslandService.onCreate → onStart → 我们的 probe 才完成），
+            // 所以再挂一次 onStartCommand：每次 am start-service 预热都会走到这里。
+            val onStartCommand = HookSupport.findMethod(
+                serviceClass,
+                "onStartCommand",
+                Intent::class.java,
+                Integer.TYPE,
+                Integer.TYPE,
+            )
+            if (onStartCommand == null) {
+                missing(
+                    "vivo.island.start",
+                    "$ISLAND_SERVICE#onStartCommand",
+                    "未找到 onStartCommand，仅依赖 onCreate 挂载",
+                )
+            } else {
+                intercept(
+                    id = "vivo.island.start",
+                    executable = onStartCommand,
+                    description = "IslandService.onStartCommand 挂载岛投递",
+                ) { chain ->
+                    val result = chain.proceed()
+                    attachIslandService(chain.getThisObject(), logger)
+                    result
+                }
+            }
         }
+    }
+
+    /** 幂等的挂载：onCreate 和 onStartCommand 都会调，重复注册广播会泄漏 receiver。 */
+    @Volatile
+    private var receiverRegistered = false
+
+    private fun attachIslandService(service: Any?, logger: ModuleLogger) {
+        runCatching {
+            val context = (service as? android.app.Service)?.applicationContext
+            if (context == null) {
+                logger.warn("island 桥接：拿不到 Service Context，跳过投递")
+                return
+            }
+            islandContext = context
+            if (receiverRegistered) return
+            receiverRegistered = true
+            registerReceiver(context, logger)
+        }.onFailure { logger.warn("island 桥接挂载失败: ${it.javaClass.simpleName}") }
     }
 
     private fun registerReceiver(context: Context, logger: ModuleLogger) {
