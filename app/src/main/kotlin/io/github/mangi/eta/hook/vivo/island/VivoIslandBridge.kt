@@ -164,7 +164,10 @@ internal object VivoIslandBridge {
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(ctx: Context, intent: Intent) {
                 runCatching { handle(ctx ?: context, intent, logger) }
-                    .onFailure { logger.warn("island 投递失败: ${it.javaClass.simpleName}") }
+                    .onFailure {
+                        val cause = it.cause ?: it
+                        logger.warn("island 投递失败: ${cause.javaClass.simpleName}: ${cause.message}")
+                    }
             }
         }
         // 跨 uid 广播：Android 13 起必须显式声明导出标志，否则收不到。

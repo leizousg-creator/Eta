@@ -16,6 +16,7 @@ import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.overlay.AgentOverlayStatus
 import io.github.mangi.eta.agent.overlay.localizedText
 import io.github.mangi.eta.agent.island.VivoCapsuleExtras
+import io.github.mangi.eta.agent.island.VivoIslandPublisher
 import io.github.mangi.eta.core.AndroidAgentLogger
 import io.github.mangi.eta.core.safeLogType
 import io.github.mangi.eta.ui.MainActivity
@@ -208,10 +209,16 @@ internal class AgentExecutionService : Service() {
             // 请求方法从 API 36.1 才公开；标准 extra 也可供支持该协议的 API 36 系统读取。
             builder.extras.putBoolean("android.requestPromotedOngoing", true)
         } else if (status != null && islandPreferred) {
-            // Android 15 及以下没有 Live Update（API 36 才有），只能走 vivo 的 superx extras。
-            // 真机验证过：这条在 1015 上确实建出过岛（islandData 里出现我们的通知 key），
-            // 只是 showTime 到期后系统对相同内容去重、不续期，所以窗口设成 30 秒。
+            // Android 15 及以下没有 Live Update（API 36 才有）。
+            // extras 那条路实测被 NMS 拒了（日志 superx handle result false value 2210），
+            // 第三方应用写 superx 字段在系统侧就被拦。
+            // 真正可行的是 hook 岛进程直接投递 bean——originos-notify-island 就是这么做的。
             VivoCapsuleExtras.apply(this, builder, status.shortText())
+            VivoIslandPublisher.publish(
+                this,
+                status.shortText(),
+                VivoCapsuleExtras.CAPSULE_SHOW_SECONDS,
+            )
         }
         return builder.build()
     }
