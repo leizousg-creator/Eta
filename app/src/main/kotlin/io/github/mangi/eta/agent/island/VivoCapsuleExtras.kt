@@ -39,7 +39,7 @@ internal object VivoCapsuleExtras {
      * 于是首次建岛 8 秒后就消失、以后不再出现。
      * 这里直接给一个足够长的窗口，让任务期间岛一直挂着；任务结束时通知被取消，岛随之撤掉。
      */
-    const val CAPSULE_SHOW_SECONDS = 30
+    const val CAPSULE_SHOW_SECONDS = 600
 
     /**
      * 只在 vivo 系（含 iQOO）启用。
@@ -72,7 +72,7 @@ internal object VivoCapsuleExtras {
                     .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP),
                 android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE,
             )
-            val seconds = showSeconds.coerceIn(3, 30)
+            val seconds = showSeconds.coerceIn(3, 600)
             builder.addExtras(
                 Bundle().apply {
                     // 顶层四个键决定插件「要不要走 SuperX 分支」；只写 island 子 Bundle
@@ -81,6 +81,10 @@ internal object VivoCapsuleExtras {
                     putInt("notification.superx.displays", 0x111)
                     putInt("notification.superx.operation", 0)
                     putBoolean("notification.superx.islandNotify", false)
+                    // 心跳每 6 秒重发同一条通知，系统对完全相同的数据会去重、不刷新岛。
+                    // 塞一个每次变化的时间戳，让系统认为「数据变了」；系统不认识这个键时
+                    // 只是忽略它，不影响上面的标准字段。
+                    putLong("eta.island.tick", System.currentTimeMillis())
                     putParcelable("notification.superx.clickResp", open)
                     putBundle(
                         KEY_ISLAND,
