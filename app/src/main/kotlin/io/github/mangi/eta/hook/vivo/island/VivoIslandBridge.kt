@@ -222,11 +222,57 @@ internal object VivoIslandBridge {
                 return
             }
             islandContext = context
+            // 广播在这个 ROM 上投递不到（am broadcast 也是 result=0，Enqueued 0 个接收者），
+            // 所以主通道改成轮询 Eta 的 IslandStateProvider。
+            startStatePolling(context, logger)
             if (receiverRegistered) return
             receiverRegistered = true
-            registerReceiver(context, logger)
+            runCatching { registerReceiver(context, logger) }
+                .onFailure { logger.warn("island 广播接收器注册失败: ${it.javaClass.simpleName}") }
         }.onFailure { logger.warn("island 桥接挂载失败: ${it.javaClass.simpleName}") }
     }
+
+    private const val PROVIDER_URI = "content://io.github.mangi.eta.islandstate/status"
+    private const val COLUMN_STATUS = "status"
+    private const val POLL_INTERVAL_MS = 3_000L
+
+    @Volatile
+    private var pollingStarted = false
+
+    private fun startStatePolling(context: Context, logger: ModuleLogger) {
+        if (pollingStarted) return
+        pollingStarted = true
+        val handler = android.os.Handler(android.os.Looper.getMainLooper())
+        var last = ""
+        val loop = object : Runnable {
+            override fun run() {
+                runCatching {
+                    val text = context.contentResolver.query(
+                        android.net.Uri.parse(PROVIDER_URI),
+                        arrayOf(COLUMN_STATUS),
+                        null,
+                        null,
+                        null,
+                    )?.use { cursor ->
+                        if (cursor.moveToFirst()) cursor.getString(0).orEmpty() else null
+                    }
+                    if (text != null && text != last) {
+                        last = text
+                        if (text.isEmpty()) {
+                            deleteAtomIsland(context, ISLAND_ID, logger)
+                        } else {
+                            notifyAtomIsland(context, ISLAND_ID, text, MAIN_ACTIVITY, 600, logger)
+                        }
+                    }
+                }.onFailure { logger.warn("island 轮询失败: ${it.javaClass.simpleName}: ${it.message}") }
+                handler.postDelayed(this, POLL_INTERVAL_MS)
+            }
+        }
+        handler.postDelayed(loop, 1_000L)
+        logger.warn("island 状态轮询已启动")
+    }
+
+    private const val ISLAND_ID = "eta_agent_task"
 
     private fun registerReceiver(context: Context, logger: ModuleLogger) {
         val filter = IntentFilter().apply {
