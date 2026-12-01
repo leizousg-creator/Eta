@@ -344,7 +344,8 @@ internal object VivoIslandBridge {
         field("buildLandingInfoIsDeepLink", java.lang.Boolean.TYPE, false)
         field("buildLeftTemplate", Integer.TYPE, 1)
         field("buildRightTemplate", Integer.TYPE, 4)
-        field("buildLeftContent", CharSequence::class.java, "Eta")
+        // 左侧只留图标，不写 "Eta" 文字：胶囊空间有限，状态文字在右侧更清楚。
+        field("buildLeftContent", CharSequence::class.java, "")
         field("buildRightContent", CharSequence::class.java, content.take(40))
         field("buildShowTime", Integer.TYPE, seconds.coerceIn(3, 30))
         // notifyAtomIsland 第一件事就是 buildTimestamp + build()，然后

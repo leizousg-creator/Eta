@@ -180,7 +180,7 @@ internal fun AgentOverlayCapsule(
             fadeOut(tween(140)),
     ) {
         val capsuleShape = RoundedCornerShape(targetCapsuleCorner)
-        val capsuleBg = MiuixTheme.colorScheme.surfaceContainer.copy(alpha = 0.95f)
+        val capsuleBg = Color(0xFF4285F4)
         Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
             Column(
                 modifier = Modifier
@@ -234,7 +234,7 @@ internal fun AgentOverlayCapsule(
                         ) { text ->
                             Text(
                                 text = text,
-                                color = MiuixTheme.colorScheme.onSurface,
+                                color = Color.White,
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.Medium,
                                 maxLines = 1,
@@ -300,14 +300,14 @@ internal fun AgentOverlayCapsule(
                                 CapsuleAction(
                                     icon = Icons.Rounded.Edit,
                                     label = stringResource(R.string.overlay_supplement),
-                                    tint = MiuixTheme.colorScheme.onSurface,
+                                    tint = Color.White,
                                     onClick = { setSupplementMode(true) },
                                 )
                                 if (state.phase == AgentOverlayPhase.RUNNING) {
                                     CapsuleAction(
                                         icon = Icons.Rounded.Pause,
                                         label = stringResource(R.string.overlay_pause),
-                                        tint = MiuixTheme.colorScheme.onSurface,
+                                        tint = Color.White,
                                         onClick = onPause,
                                     )
                                 } else if (state.phase == AgentOverlayPhase.PAUSED) {
@@ -397,7 +397,7 @@ private fun ThoughtLine(thought: String) {
     if (shown) lastThought = thought
     Text(
         text = lastThought,
-        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+        color = Color.White.copy(alpha = 0.85f),
         fontSize = 11.sp,
         lineHeight = 14.sp,
         maxLines = 1,
