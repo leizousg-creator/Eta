@@ -169,6 +169,7 @@ internal object VivoIslandBridge {
                 executable = onCreate,
                 description = "IslandService.onCreate 挂载岛投递",
             ) { chain ->
+                logger.warn("island hit: onCreate")
                 val result = chain.proceed()
                 attachIslandService(chain.getThisObject(), logger)
                 result
@@ -196,6 +197,7 @@ internal object VivoIslandBridge {
                     executable = onStartCommand,
                     description = "IslandService.onStartCommand 挂载岛投递",
                 ) { chain ->
+                    logger.warn("island hit: onStartCommand")
                     val result = chain.proceed()
                     attachIslandService(chain.getThisObject(), logger)
                     result
