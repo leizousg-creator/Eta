@@ -342,8 +342,10 @@ internal object VivoIslandBridge {
         field("buildLandingInfoPkn", String::class.java, ETA_PACKAGE)
         field("buildLandingInfoPkt", String::class.java, MAIN_ACTIVITY)
         field("buildLandingInfoIsDeepLink", java.lang.Boolean.TYPE, false)
-        field("buildLeftTemplate", Integer.TYPE, 1)
-        field("buildRightTemplate", Integer.TYPE, 4)
+        // 插件自己建卡时用的是 3 / 7（SuperXCapsuleDataController 的新建态分支）。
+        // 之前用 1 / 4：左侧给空内容时模板仍按「图标 + 文字」预留宽度，胶囊显得空旷。
+        field("buildLeftTemplate", Integer.TYPE, 3)
+        field("buildRightTemplate", Integer.TYPE, 7)
         // 左侧只留图标，不写 "Eta" 文字：胶囊空间有限，状态文字在右侧更清楚。
         field("buildLeftContent", CharSequence::class.java, "")
         field("buildRightContent", CharSequence::class.java, content.take(40))
