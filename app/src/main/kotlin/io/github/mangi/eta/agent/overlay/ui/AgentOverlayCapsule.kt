@@ -22,6 +22,7 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -56,6 +57,9 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -107,6 +111,10 @@ internal fun AgentOverlayCapsule(
     onTapVirtualCanvas: (Float, Float, Boolean) -> Unit = { _, _, _ -> },
     onSwipeVirtualCanvas: (Float, Float, Float, Float, Int) -> Unit = { _, _, _, _, _ -> },
 ) {
+    // 应用图标只能用 Canvas 渲染成 Bitmap：R.mipmap.ic_launcher 是 adaptive-icon XML，
+    // painterResource 不支持（会抛 IllegalArgumentException 直接闪退）。
+    val appContext = LocalContext.current
+    val appIcon = remember(appContext) { launcherIconBitmap(appContext) }
     var visible by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { visible = true }
     var supplementMode by remember { mutableStateOf(false) }
@@ -220,11 +228,18 @@ internal fun AgentOverlayCapsule(
                         ),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    // 不要用 R.mipmap.ic_launcher：那是 adaptive-icon XML，
-                    // Compose 的 painterResource 只认 VectorDrawable 和位图，
-                    // 会抛 IllegalArgumentException 直接把进程干掉（实测闪退）。
-                    PhaseIndicator(phase = state.phase, accent = accent)
-                    Spacer(Modifier.width(9.dp))
+                    if (appIcon != null) {
+                        Image(
+                            bitmap = appIcon,
+                            contentDescription = null,
+                            modifier = Modifier
+                                .size(28.dp)
+                                .clip(RoundedCornerShape(8.dp)),
+                        )
+                    } else {
+                        PhaseIndicator(phase = state.phase, accent = accent)
+                    }
+                    Spacer(Modifier.width(10.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         // 官方流体云是「主标题 + 副标题」两行：标题固定，副标题随状态变。
                         AnimatedContent(
@@ -439,3 +454,18 @@ private fun CapsuleAction(icon: ImageVector, label: String, tint: Color, onClick
 private val CapsuleCorner = 22.dp
 private val StageOuterCorner = 28.dp
 private val SmoothOutEasing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
+
+/** 把 adaptive-icon 渲染成位图；失败时返回 null，调用方回退到 PhaseIndicator。 */
+private fun launcherIconBitmap(context: android.content.Context, sizePx: Int = 96): ImageBitmap? =
+    runCatching {
+        val drawable = context.getDrawable(R.mipmap.ic_launcher) ?: return@runCatching null
+        val bitmap = android.graphics.Bitmap.createBitmap(
+            sizePx,
+            sizePx,
+            android.graphics.Bitmap.Config.ARGB_8888,
+        )
+        val canvas = android.graphics.Canvas(bitmap)
+        drawable.setBounds(0, 0, sizePx, sizePx)
+        drawable.draw(canvas)
+        bitmap.asImageBitmap()
+    }.getOrNull()
