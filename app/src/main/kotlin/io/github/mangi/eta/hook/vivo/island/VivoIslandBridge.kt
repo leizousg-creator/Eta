@@ -361,7 +361,9 @@ internal object VivoIslandBridge {
         field("buildIslandClick", Integer.TYPE, 1)
 
         runCatching {
-            val iconRes = context.packageManager.getApplicationInfo(ETA_PACKAGE, 0).icon
+            // 用单色通知图标：胶囊里 v1 的主题会把它染成黑白，和官方一致。
+            // 换成 applicationInfo.icon 就是彩色的应用图标（蓝底白月牙）。
+            val iconRes = io.github.mangi.eta.R.drawable.ic_notification
             builderClass.getMethod("buildLeftIcon", Icon::class.java)
                 .invoke(builder, Icon.createWithResource(ETA_PACKAGE, iconRes))
         }.onFailure { logger.warn("island 图标装载失败: ${it.javaClass.simpleName}") }
