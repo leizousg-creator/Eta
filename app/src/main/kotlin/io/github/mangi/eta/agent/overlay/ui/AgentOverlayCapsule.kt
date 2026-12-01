@@ -223,23 +223,34 @@ internal fun AgentOverlayCapsule(
                     PhaseIndicator(phase = state.phase, accent = accent)
                     Spacer(Modifier.width(9.dp))
                     Column(modifier = Modifier.weight(1f)) {
+                        // 官方流体云是「主标题 + 副标题」两行：标题固定，副标题随状态变。
                         AnimatedContent(
                             targetState = statusText,
                             transitionSpec = {
-                                (slideInVertically(tween(220)) { it / 2 } + fadeIn(tween(220))) togetherWith
-                                    (slideOutVertically(tween(180)) { -it / 2 } + fadeOut(tween(160))) using
+                                (fadeIn(tween(200)) togetherWith fadeOut(tween(140))) using
                                     SizeTransform(clip = true) { _, _ -> snap() }
                             },
                             label = "capsule_status",
                         ) { text ->
-                            Text(
-                                text = text,
-                                color = Color.White,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Medium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                            Column {
+                                Text(
+                                    text = "Eta 正在运行",
+                                    color = Color.White,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Spacer(Modifier.height(1.dp))
+                                Text(
+                                    text = text,
+                                    color = Color.White.copy(alpha = 0.85f),
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Normal,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                         }
                         ThoughtLine(thought = state.thought.takeIf { state.phase == AgentOverlayPhase.RUNNING }.orEmpty())
                     }
