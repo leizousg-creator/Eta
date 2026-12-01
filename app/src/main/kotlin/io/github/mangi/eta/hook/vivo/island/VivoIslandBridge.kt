@@ -79,6 +79,21 @@ internal object VivoIslandBridge {
         return hooks.install {
             probe(classLoader, logger)
 
+            // 排查用：确认 hook 用的 ClassLoader 和 IslandService 实际归属的是不是同一个。
+            // 插件类若由独立的 DexClassLoader 加载，param.classLoader 会拿到「影子类」，
+            // hook 报告成功但回调永远不触发。
+            val serviceClassForLog = HookSupport.findClassOrNull(classLoader, ISLAND_SERVICE)
+            if (serviceClassForLog != null) {
+                val ownLoader = serviceClassForLog.classLoader
+                logger.warn(
+                    "island loader: param=${classLoader.javaClass.simpleName}" +
+                        "#${System.identityHashCode(classLoader)} " +
+                        "cls=${ownLoader?.javaClass?.simpleName}" +
+                        "#${ownLoader?.let(System::identityHashCode)} " +
+                        "same=${classLoader === ownLoader}",
+                )
+            }
+
             // 点击接管：岛自己点开详情/单击时都会经过 clickNotificationWithDelayUpdate(key)。
             // 只认 Eta 自己的通知 key，其余原样放行。
             val dataController = HookSupport.findClassOrNull(
@@ -130,6 +145,20 @@ internal object VivoIslandBridge {
                 missing("vivo.island.service", ISLAND_SERVICE, "未找到岛服务，跳过桥接")
                 return@install
             }
+
+            // onCreate / onStartCommand 的 hook 实测拿不到回调（installed=3 但从不触发），
+            // 这里直接从进程取 Application 注册接收器，完全不依赖 Service 生命周期。
+            runCatching {
+                val app = Class.forName("android.app.ActivityThread")
+                    .getMethod("currentApplication")
+                    .invoke(null) as? android.app.Application
+                if (app == null) {
+                    logger.warn("island 桥接：拿不到 Application，回退 Service 挂载")
+                } else {
+                    attachIslandService(app, logger)
+                }
+            }.onFailure { logger.warn("island 取 Application 失败: ${it.javaClass.simpleName}") }
+
             val onCreate = HookSupport.findMethod(serviceClass, "onCreate")
             if (onCreate == null) {
                 missing("vivo.island.onCreate", "$ISLAND_SERVICE#onCreate", "未找到 onCreate，跳过桥接")
@@ -181,9 +210,13 @@ internal object VivoIslandBridge {
 
     private fun attachIslandService(service: Any?, logger: ModuleLogger) {
         runCatching {
-            val context = (service as? android.app.Service)?.applicationContext
+            val context = when (service) {
+                is android.app.Service -> service.applicationContext
+                is Context -> service
+                else -> null
+            }
             if (context == null) {
-                logger.warn("island 桥接：拿不到 Service Context，跳过投递")
+                logger.warn("island 桥接：拿不到 Context，跳过投递")
                 return
             }
             islandContext = context
