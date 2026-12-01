@@ -381,6 +381,19 @@ internal object VivoIslandBridge {
             }.onFailure { logger.warn("island 点击响应装载失败: ${it.javaClass.simpleName}") }
         }
 
+        // 必须给 businessLoader：系统渲染岛时会调 generateLeftIslandView 等，
+        // 为空就是 NPE（实测：AtomIslandLoader.generateLeftIslandView ... on a null object）。
+        // NewSuperXLoader 是插件自带、继承 AtomIslandLoader 的实现，无参构造。
+        runCatching {
+            val loaderClass = Class.forName("$PREFIX" + "data.AtomIslandLoader", false, loader)
+            val implClass = Class.forName("$PREFIX" + "data.NewSuperXLoader", false, loader)
+            val impl = implClass.getDeclaredConstructor().newInstance()
+            builderClass.getMethod("buildBusinessLoader", loaderClass).invoke(builder, impl)
+            logger.warn("island businessLoader 已挂载: NewSuperXLoader")
+        }.onFailure {
+            logger.warn("island businessLoader 挂载失败: ${it.javaClass.simpleName}: ${it.message}")
+        }
+
         // 注意签名：notifyAtomIsland(AtomIslandsBean.Builder)，不是 Bean。
         // 传 Bean 会抛 NoSuchMethodException，被外层 runCatching 吞成「投递失败」。
         val receiverClass = Class.forName("$PREFIX" + "data.AtomIslandsDataReceiver", false, loader)
