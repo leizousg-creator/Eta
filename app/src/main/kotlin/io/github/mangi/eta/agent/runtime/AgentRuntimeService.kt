@@ -366,6 +366,9 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
     ) {
         val run = admitRun(request, replyTo) ?: return
         run.prepared(request)
+        // 任务一开始就把流体云挂出来（原来只有续写场景才会显示）。
+        // 结束时 removeAmbientWindows() 会收掉，与状态栏胶囊并存。
+        ensureOverlayVisible()
         executePreparedRun(run)
     }
 
