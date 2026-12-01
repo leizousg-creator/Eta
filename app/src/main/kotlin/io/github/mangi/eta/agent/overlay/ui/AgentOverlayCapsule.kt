@@ -22,13 +22,11 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -58,7 +56,6 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -223,24 +220,11 @@ internal fun AgentOverlayCapsule(
                         ),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    // 官方卡片左侧是应用图标；原来的 PhaseIndicator 是 14dp 动效点，
-                    // 在蓝底上太小也太抽象。图标右下角叠一个状态点保留状态反馈。
-                    Box(contentAlignment = Alignment.BottomEnd) {
-                        Image(
-                            painter = painterResource(R.mipmap.ic_launcher),
-                            contentDescription = null,
-                            modifier = Modifier
-                                .size(28.dp)
-                                .clip(RoundedCornerShape(8.dp)),
-                        )
-                        Box(
-                            modifier = Modifier
-                                .size(9.dp)
-                                .offset(x = 2.dp, y = 2.dp)
-                                .background(accent, androidx.compose.foundation.shape.CircleShape),
-                        )
-                    }
-                    Spacer(Modifier.width(10.dp))
+                    // 不要用 R.mipmap.ic_launcher：那是 adaptive-icon XML，
+                    // Compose 的 painterResource 只认 VectorDrawable 和位图，
+                    // 会抛 IllegalArgumentException 直接把进程干掉（实测闪退）。
+                    PhaseIndicator(phase = state.phase, accent = accent)
+                    Spacer(Modifier.width(9.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         // 官方流体云是「主标题 + 副标题」两行：标题固定，副标题随状态变。
                         AnimatedContent(
