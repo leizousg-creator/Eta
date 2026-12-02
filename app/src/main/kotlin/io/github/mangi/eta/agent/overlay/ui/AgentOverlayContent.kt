@@ -146,8 +146,9 @@ internal fun AgentOverlayGlow(
         VirtualDisplayMaterializeOverlay(snapshot = virtualDisplay, corners = corners)
         return
     }
-    // 后台虚拟屏激活时，物理屏幕属于用户，不绘制四边流光。
-    if (virtualDisplay.active) return
+    // 氛围光只在「正在观察/操作屏幕」（虚拟屏活跃）时出现：
+    // 普通任务跑的时候只有卡片，不该整屏泛光。
+    if (!virtualDisplay.active) return
     val phase = state.phase
     if (phase != AgentOverlayPhase.RUNNING && phase != AgentOverlayPhase.PAUSED) return
     val running = phase == AgentOverlayPhase.RUNNING
