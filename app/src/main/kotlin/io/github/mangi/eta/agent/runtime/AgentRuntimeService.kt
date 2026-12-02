@@ -506,10 +506,16 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
         // 另外普通任务原本不 bindDisplayedRun（只有 GUI 事件才绑），
         // 而 handleEtaUiVisibilityChanged 第一行就是 displayedRun ?: return，
         // 于是切后台也不会出卡片。这里补一次绑定。
-        mainHandler.post {
-            if (destroyed) return@post
-            if (displayedRun == null) bindDisplayedRun(run)
-            syncActiveRunOverlayVisibility(run)
+        // 官方语义：浮窗跟随手机操作权，只有真要操作屏幕的 GUI 任务才盖在别的应用上；
+        // 纯对话/工具任务只在通知栏和原子岛报进度。之前为了「能看见进度」无条件补绑，
+        // 结果任何一个后台任务都会在整屏压一层胶囊 + 氛围光，挡视线。
+        // 需要全程可见时把 AGENT_OVERLAY_ALWAYS_VISIBLE 打开，行为回到旧版。
+        if (Prefs.isEnabled(Prefs.Keys.AGENT_OVERLAY_ALWAYS_VISIBLE)) {
+            mainHandler.post {
+                if (destroyed) return@post
+                if (displayedRun == null) bindDisplayedRun(run)
+                syncActiveRunOverlayVisibility(run)
+            }
         }
         val screenOnBinding = run.session.controller.register { mainHandler.post(::updateKeepScreenOn) }
         thread(name = "agent-runtime") {
@@ -990,7 +996,7 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
     }
 
     private fun ensureOverlayVisible() {
-        AndroidAgentLogger.warn("ensureOverlayVisible 被调用")
+        AndroidAgentLogger.warnThrottled("ensure_overlay_visible", 1_000L) { "ensureOverlayVisible 被调用" }
         overlayHost.showAmbient()
     }
 
@@ -1019,8 +1025,13 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
             if (suppress) dismissResult(run)
             return
         }
-        // 原来只对 GUI 任务（guiControl 持有者）做处理，普通任务一切后台就 return，
-        // 所以卡片永远只在 GUI 场景出现。这里放宽成「任务没结束就按可见性处理」。
+        // 只有真正持有手机操作权的任务（或显式打开常驻开关）才在切后台时把浮窗放出来。
+        // 否则普通对话任务一离开 Eta 就会盖一层卡片，正是「哪个界面都有」的来源。
+        val ownsGui = guiControl.state.value.ownerRunId == run.runId
+        if (!ownsGui && !Prefs.isEnabled(Prefs.Keys.AGENT_OVERLAY_ALWAYS_VISIBLE)) {
+            removeAmbientWindows()
+            return
+        }
         if (run.session.isTerminal) {
             removeAmbientWindows()
             return

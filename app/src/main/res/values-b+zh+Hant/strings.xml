@@ -1368,6 +1368,7 @@
   <string name="assistant_overlay_settings_reasoning_follow_default">跟隨預設</string>
   <string name="assistant_overlay_settings_note">僅用於全域浮窗，不影響主對話。</string>
   <string name="settings_keep_screen_on">執行期間保持螢幕恆亮</string>
+  <string name="settings_overlay_always_visible">對話任務也顯示懸浮窗</string>
   <string name="assistant_role_status_unset">未設定</string>
   <string name="assistant_role_status_other">其他應用程式</string>
   <string name="subagent_status_running">正在執行…</string>

@@ -146,11 +146,11 @@ internal class AgentRuntimeOverlayHost(
     }
 
     fun showAmbient() {
-        AndroidAgentLogger.warn(
+        AndroidAgentLogger.warnThrottled("show_ambient_enter", 1_000L) {
             "showAmbient enter: capsule=${capsuleView != null} " +
                 "acc=${AgentAccessibilityService.current() != null} " +
-                "canDraw=${Settings.canDrawOverlays(serviceContext)}",
-        )
+                "canDraw=${Settings.canDrawOverlays(serviceContext)}"
+        }
         if (capsuleView != null) return
         // TYPE_ACCESSIBILITY_OVERLAY 免 SYSTEM_ALERT_WINDOW 权限；仅回退态（无障碍未启用）才需检查
         if (AgentAccessibilityService.current() == null && !Settings.canDrawOverlays(serviceContext)) {

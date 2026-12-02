@@ -684,6 +684,14 @@ private fun SettingsPageContent(
                     icon = Icons.Rounded.BrightnessHigh,
                     history = enhancementHistory,
                 )
+                SwitchPref(
+                    context = context,
+                    prefs = agentPrefs,
+                    title = stringResource(R.string.settings_overlay_always_visible),
+                    key = Prefs.Keys.AGENT_OVERLAY_ALWAYS_VISIBLE,
+                    icon = Icons.Rounded.PictureInPictureAlt,
+                    history = enhancementHistory,
+                )
                 ArrowPreference(
                     title = stringResource(R.string.data_backup_title),
                     startAction = { SettingsIcon(Icons.Rounded.Description) },
