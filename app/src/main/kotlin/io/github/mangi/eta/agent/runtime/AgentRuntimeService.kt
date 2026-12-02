@@ -501,15 +501,21 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
 
     private fun executePreparedRun(run: RuntimeRunRegistry.Run) {
         if (!runs.contains(run)) return
-        // 所有 run 都从这里进（普通任务和续写都是），所以流体云的挂载点放在这，
-        // 而不是 startRun()——那个只有续写流程会调用。
-        ensureOverlayVisible()
+        // 走可见性策略，而不是直接 showAmbient：
+        // Eta 界面在前台时应该完全不弹卡片（shouldSuppressOverlayInEtaUi）。
+        mainHandler.post { if (!destroyed) syncActiveRunOverlayVisibility(run) }
         val screenOnBinding = run.session.controller.register { mainHandler.post(::updateKeepScreenOn) }
         thread(name = "agent-runtime") {
             try {
                 executeRun(run)
             } finally {
                 screenOnBinding.close()
+                // run 跑完后如果没有别的活跃任务，把卡片和氛围光一起撤掉。
+                mainHandler.post {
+                    if (!destroyed && runs.all().none { active -> !active.session.isTerminal }) {
+                        removeAmbientWindows()
+                    }
+                }
             }
         }
     }
