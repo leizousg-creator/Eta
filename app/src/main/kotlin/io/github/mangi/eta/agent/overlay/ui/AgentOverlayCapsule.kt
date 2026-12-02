@@ -241,9 +241,16 @@ internal fun AgentOverlayCapsule(
                     }
                     Spacer(Modifier.width(10.dp))
                     Column(modifier = Modifier.weight(1f)) {
-                        // 官方流体云是「主标题 + 副标题」两行：标题固定，副标题随状态变。
+                        // 官方的副标题是滚动的推理内容；没有推理时退回状态词。
+                        val subtitle = if (state.phase == AgentOverlayPhase.RUNNING &&
+                            state.thought.isNotBlank()
+                        ) {
+                            state.thought
+                        } else {
+                            statusText
+                        }
                         AnimatedContent(
-                            targetState = statusText,
+                            targetState = subtitle,
                             transitionSpec = {
                                 (fadeIn(tween(200)) togetherWith fadeOut(tween(140))) using
                                     SizeTransform(clip = true) { _, _ -> snap() }
@@ -270,7 +277,6 @@ internal fun AgentOverlayCapsule(
                                 )
                             }
                         }
-                        ThoughtLine(thought = state.thought.takeIf { state.phase == AgentOverlayPhase.RUNNING }.orEmpty())
                     }
                     AnimatedVisibility(
                         visible = virtualDisplay.active && !expanded,
