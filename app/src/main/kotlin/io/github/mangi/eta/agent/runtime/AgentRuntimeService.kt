@@ -503,7 +503,14 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
         if (!runs.contains(run)) return
         // 走可见性策略，而不是直接 showAmbient：
         // Eta 界面在前台时应该完全不弹卡片（shouldSuppressOverlayInEtaUi）。
-        mainHandler.post { if (!destroyed) syncActiveRunOverlayVisibility(run) }
+        // 另外普通任务原本不 bindDisplayedRun（只有 GUI 事件才绑），
+        // 而 handleEtaUiVisibilityChanged 第一行就是 displayedRun ?: return，
+        // 于是切后台也不会出卡片。这里补一次绑定。
+        mainHandler.post {
+            if (destroyed) return@post
+            if (displayedRun == null) bindDisplayedRun(run)
+            syncActiveRunOverlayVisibility(run)
+        }
         val screenOnBinding = run.session.controller.register { mainHandler.post(::updateKeepScreenOn) }
         thread(name = "agent-runtime") {
             try {
