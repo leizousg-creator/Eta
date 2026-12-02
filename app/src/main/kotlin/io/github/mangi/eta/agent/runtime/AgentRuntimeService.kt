@@ -366,9 +366,6 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
     ) {
         val run = admitRun(request, replyTo) ?: return
         run.prepared(request)
-        // 任务一开始就把流体云挂出来（原来只有续写场景才会显示）。
-        // 结束时 removeAmbientWindows() 会收掉，与状态栏胶囊并存。
-        ensureOverlayVisible()
         executePreparedRun(run)
     }
 
@@ -504,6 +501,9 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
 
     private fun executePreparedRun(run: RuntimeRunRegistry.Run) {
         if (!runs.contains(run)) return
+        // 所有 run 都从这里进（普通任务和续写都是），所以流体云的挂载点放在这，
+        // 而不是 startRun()——那个只有续写流程会调用。
+        ensureOverlayVisible()
         val screenOnBinding = run.session.controller.register { mainHandler.post(::updateKeepScreenOn) }
         thread(name = "agent-runtime") {
             try {
