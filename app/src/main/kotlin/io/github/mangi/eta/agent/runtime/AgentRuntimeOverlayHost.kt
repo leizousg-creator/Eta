@@ -146,10 +146,22 @@ internal class AgentRuntimeOverlayHost(
     }
 
     fun showAmbient() {
+        AndroidAgentLogger.warn(
+            "showAmbient enter: capsule=${capsuleView != null} " +
+                "acc=${AgentAccessibilityService.current() != null} " +
+                "canDraw=${Settings.canDrawOverlays(serviceContext)}",
+        )
         if (capsuleView != null) return
         // TYPE_ACCESSIBILITY_OVERLAY 免 SYSTEM_ALERT_WINDOW 权限；仅回退态（无障碍未启用）才需检查
-        if (AgentAccessibilityService.current() == null && !Settings.canDrawOverlays(serviceContext)) return
-        val wm = overlayContext().getSystemService(Context.WINDOW_SERVICE) as? WindowManager ?: return
+        if (AgentAccessibilityService.current() == null && !Settings.canDrawOverlays(serviceContext)) {
+            AndroidAgentLogger.warn("showAmbient: 权限不足，跳过")
+            return
+        }
+        val wm = overlayContext().getSystemService(Context.WINDOW_SERVICE) as? WindowManager
+        if (wm == null) {
+            AndroidAgentLogger.warn("showAmbient: WindowManager 为空，跳过")
+            return
+        }
         windowManager = wm
 
         // ── 氛围光窗口：全屏触摸穿透，彩虹光圈（后台虚拟屏运行时隐藏流光，仅承载全屏破壁动画） ─

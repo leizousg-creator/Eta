@@ -977,6 +977,7 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
     }
 
     private fun ensureOverlayVisible() {
+        AndroidAgentLogger.warn("ensureOverlayVisible 被调用")
         overlayHost.showAmbient()
     }
 
