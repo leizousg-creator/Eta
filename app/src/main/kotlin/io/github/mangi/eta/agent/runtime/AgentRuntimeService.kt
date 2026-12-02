@@ -1012,9 +1012,12 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
             if (suppress) dismissResult(run)
             return
         }
-        val guiState = guiControl.state.value
-        val activeGuiRun = guiState.userPaused || (guiState.ownerRunId == run.runId && !run.session.isTerminal)
-        if (!activeGuiRun) return
+        // 原来只对 GUI 任务（guiControl 持有者）做处理，普通任务一切后台就 return，
+        // 所以卡片永远只在 GUI 场景出现。这里放宽成「任务没结束就按可见性处理」。
+        if (run.session.isTerminal) {
+            removeAmbientWindows()
+            return
+        }
         if (suppress) {
             removeAmbientWindows()
         } else {
