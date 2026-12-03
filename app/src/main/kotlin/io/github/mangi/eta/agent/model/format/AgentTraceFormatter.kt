@@ -223,7 +223,7 @@ internal class AgentTraceFormatter {
         if (name.isBlank()) {
             AppStrings.get(R.string.trace_arg_launch_app, "打开应用")
         } else {
-            AppStrings.get(R.string.trace_arg_launch_app_named, "打开 %1$s").format(name)
+            AppStrings.get(R.string.trace_arg_launch_app_named, "打开 %1\$s").format(name)
         }
     }.getOrDefault(AppStrings.get(R.string.trace_arg_launch_app, "打开应用"))
 
