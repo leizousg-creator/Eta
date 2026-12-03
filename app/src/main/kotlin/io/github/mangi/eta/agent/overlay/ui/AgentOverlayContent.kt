@@ -146,11 +146,10 @@ internal fun AgentOverlayGlow(
         VirtualDisplayMaterializeOverlay(snapshot = virtualDisplay, corners = corners)
         return
     }
-    // 氛围光只在「正在观察/操作屏幕」（虚拟屏活跃）时出现：
-    // 普通任务跑的时候只有卡片，不该整屏泛光。
-    if (!virtualDisplay.active) return
+    // 光圈现在只由「正在读取主屏幕」的信号触发，什么时候该出现由调用方
+    // （ScreenReadGlowSignal → pulseScreenReadGlow）决定，这里不再用虚拟屏
+    // 活跃度或阶段做门控 —— 否则普通任务读屏时光圈永远画不出来。
     val phase = state.phase
-    if (phase != AgentOverlayPhase.RUNNING && phase != AgentOverlayPhase.PAUSED) return
     val running = phase == AgentOverlayPhase.RUNNING
     val pausedAccent = overlayPhaseAccent(AgentOverlayPhase.PAUSED)
     var shown by remember { mutableStateOf(false) }

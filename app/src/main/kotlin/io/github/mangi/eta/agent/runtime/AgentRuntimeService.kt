@@ -34,6 +34,7 @@ import io.github.mangi.eta.agent.overlay.AgentHapticFeedback
 import io.github.mangi.eta.agent.overlay.AgentOverlayPhase
 import io.github.mangi.eta.agent.overlay.AgentOverlayState
 import io.github.mangi.eta.agent.overlay.AgentOverlayStatus
+import io.github.mangi.eta.agent.overlay.ScreenReadGlowSignal
 import io.github.mangi.eta.agent.overlay.AgentOverlayVisibilityPolicy
 import io.github.mangi.eta.agent.overlay.applyEvent
 import io.github.mangi.eta.agent.scheduler.ScheduledTaskRunContext
@@ -115,6 +116,10 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_START)
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
         overlayHost.attach()
+        // 读屏光圈：截屏路径通过进程内信号打过来，由这里决定怎么显示/收起。
+        ScreenReadGlowSignal.register {
+            mainHandler.post { overlayHost.pulseScreenReadGlow() }
+        }
         Prefs.localAgentPreferences()?.let { prefs ->
             val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
                 if (key == Prefs.Keys.AGENT_KEEP_SCREEN_ON_ENABLED) {
@@ -166,6 +171,7 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
 
     override fun onDestroy() {
         destroyed = true
+        ScreenReadGlowSignal.unregister()
         if (activeInstance === this) activeInstance = null
         localPrefsListener?.let { listener ->
             Prefs.localAgentPreferences()?.unregisterOnSharedPreferenceChangeListener(listener)

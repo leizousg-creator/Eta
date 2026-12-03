@@ -1128,8 +1128,11 @@ class AgentAccessibilityService : AccessibilityService() {
     fun captureScreenshotExcludingOverlays(
         excludedPackages: Set<String> = emptySet(),
         onWindowsSubmitted: (() -> Unit)? = null,
-    ): ScreenshotCaptureResult =
-        screenshotCapturer.captureScreenshotExcludingOverlays(excludedPackages, onWindowsSubmitted)
+    ): ScreenshotCaptureResult {
+        // 读主屏前闪一下氛围光，这就是「正在看屏幕」的提示。
+        io.github.mangi.eta.agent.overlay.ScreenReadGlowSignal.pulse()
+        return screenshotCapturer.captureScreenshotExcludingOverlays(excludedPackages, onWindowsSubmitted)
+    }
 
     private fun setNodeText(
         node: AccessibilityNodeInfo,

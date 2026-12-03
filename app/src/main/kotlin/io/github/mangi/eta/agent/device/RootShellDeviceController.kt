@@ -825,6 +825,10 @@ internal class RootShellDeviceController(
     }
 
     private fun captureScreenshot(displayId: Int = Display.DEFAULT_DISPLAY): ScreenCapture {
+        // 读主屏才闪光圈；虚拟屏截图是自己画的画布，不该给「正在看你屏幕」的暗示。
+        if (!CanvasRoutingPolicy.isVirtualDisplay(displayId)) {
+            io.github.mangi.eta.agent.overlay.ScreenReadGlowSignal.pulse()
+        }
         if (CanvasRoutingPolicy.isVirtualDisplay(displayId)) {
             val vdBitmap = VirtualDisplayController.captureScreenshotBitmap()
             if (vdBitmap != null) {

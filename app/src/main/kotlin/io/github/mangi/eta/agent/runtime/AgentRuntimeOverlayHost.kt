@@ -164,22 +164,9 @@ internal class AgentRuntimeOverlayHost(
         }
         windowManager = wm
 
-        // ── 氛围光窗口：全屏触摸穿透，彩虹光圈（后台虚拟屏运行时隐藏流光，仅承载全屏破壁动画） ─
-        val glow = createOverlayComposeView {
-            AgentOverlayGlow(
-                state = state.value,
-                corners = screenCornerRadii(),
-                virtualDisplay = virtualDisplayState.value,
-            )
-        }
-        val glowLp = glowLayoutParams()
-        runCatching { wm.addView(glow, glowLp) }.onFailure { throwable ->
-            AndroidAgentLogger.warnThrottled("runtime_glow_add_view_failed") {
-                "Agent runtime glow addView failed: type=${throwable.safeLogType()}"
-            }
-        }
-        glowView = glow
-        glowParams = glowLp
+        // 氛围光不再跟着胶囊走：官方的光圈是「正在读取主屏幕」的提示，
+        // 只有真正截屏时才闪一下，任务在跑但没读屏时屏幕应该是干净的。
+        // 入口在 pulseScreenReadGlow()。
 
         // ── 状态胶囊窗口：状态栏下方居中，收起时一句状态（含微缩镜），点击展开控制与画廊视窗 ─
         val capsule = createOverlayComposeView {
@@ -285,6 +272,51 @@ internal class AgentRuntimeOverlayHost(
                 "Agent runtime capsule focus update failed: type=${throwable.safeLogType()}"
             }
         }
+    }
+
+    /** 读屏脉冲的代次，用来丢弃过期的自动隐藏。 */
+    private var glowHideToken = 0
+
+    /**
+     * 读主屏时闪一下氛围光，告诉用户「现在正在读屏幕」。
+     *
+     * 和胶囊解耦：胶囊只负责任务状态，光圈只负责读屏提示，
+     * 两者可以各自独立出现，也可以同时不在。
+     */
+    fun pulseScreenReadGlow(durationMs: Long = SCREEN_READ_GLOW_MS) {
+        val wm = windowManager
+            ?: (overlayContext().getSystemService(Context.WINDOW_SERVICE) as? WindowManager)
+            ?: return
+        windowManager = wm
+        if (glowView == null) {
+            val glow = createOverlayComposeView {
+                AgentOverlayGlow(
+                    state = state.value,
+                    corners = screenCornerRadii(),
+                    virtualDisplay = virtualDisplayState.value,
+                )
+            }
+            val glowLp = glowLayoutParams(fullScreen = true)
+            runCatching { wm.addView(glow, glowLp) }.onFailure { throwable ->
+                AndroidAgentLogger.warnThrottled("runtime_glow_add_view_failed") {
+                    "Agent runtime glow addView failed: type=${throwable.safeLogType()}"
+                }
+            }
+            glowView = glow
+            glowParams = glowLp
+        }
+        glowHideToken++
+        val token = glowHideToken
+        mainHandler.postDelayed({
+            if (token == glowHideToken) removeScreenReadGlow()
+        }, durationMs)
+    }
+
+    fun removeScreenReadGlow() {
+        glowHideToken++
+        glowView?.let { view -> runCatching { windowManager?.removeView(view) } }
+        glowView = null
+        glowParams = null
     }
 
     fun removeAmbientWindows() {
@@ -502,7 +534,7 @@ internal class AgentRuntimeOverlayHost(
         AgentAccessibilityService.current() ?: serviceContext
 
     @Suppress("DEPRECATION")
-    private fun glowLayoutParams(): WindowManager.LayoutParams {
+    private fun glowLayoutParams(fullScreen: Boolean = false): WindowManager.LayoutParams {
         // 真实屏幕高度（含状态栏 + 导航栏），MATCH_PARENT 在部分设备不含系统栏
         val realHeight = runCatching {
             val point = Point()
@@ -510,8 +542,9 @@ internal class AgentRuntimeOverlayHost(
             windowManager?.defaultDisplay?.getRealSize(point)
             point.y
         }.getOrDefault(WindowManager.LayoutParams.MATCH_PARENT)
-        // 氛围光不能盖住状态栏：vivo 的原子岛就在那里，全屏覆盖会把它整个遮掉。
-        val statusBar = statusBarHeightPx()
+        // 光圈只在边缘发光、中间透明，盖住状态栏也不会挡住原子岛，
+        // 所以读屏脉冲用整屏尺寸，让光圈真正包住整块屏幕。
+        val statusBar = if (fullScreen) 0 else statusBarHeightPx()
         return WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT,
             (realHeight - statusBar).coerceAtLeast(0),
@@ -561,6 +594,8 @@ internal class AgentRuntimeOverlayHost(
         (dp * serviceContext.resources.displayMetrics.density).toInt()
 
     private companion object {
+        /** 读屏光圈停留时长：够看清，又不至于长时间盖在屏幕上。 */
+        const val SCREEN_READ_GLOW_MS = 1_200L
         const val RESULT_CARD_HEIGHT_RATIO = 0.5f
         const val CAPSULE_WINDOW_WIDTH_DP = 272
         const val CAPSULE_STAGE_WINDOW_WIDTH_DP = 324
