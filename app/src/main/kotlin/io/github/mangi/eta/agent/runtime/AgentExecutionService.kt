@@ -15,6 +15,7 @@ import android.os.Looper
 import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.overlay.AgentOverlayStatus
 import io.github.mangi.eta.agent.overlay.localizedText
+import io.github.mangi.eta.agent.overlay.toolDisplayName
 import io.github.mangi.eta.agent.island.VivoCapsuleExtras
 import io.github.mangi.eta.agent.island.VivoIslandPublisher
 import io.github.mangi.eta.core.AndroidAgentLogger
@@ -228,14 +229,30 @@ internal class AgentExecutionService : Service() {
 
     /** 状态栏胶囊约 7 个字符可完整显示；更长时只取动作，具体目标留在应用内。 */
     private fun AgentOverlayStatus.shortText(): String = when (this) {
-        is AgentOverlayStatus.RunningTool, is AgentOverlayStatus.HostedToolRunning -> getString(R.string.execution_chip_running)
+        // 工具名本身就是动作，直接用中文短名（「打开应用」「执行命令」「点击元素」）。
+        // 之前统一成「操作中」，用户看不出在忙什么，等于白占一格状态栏。
+        is AgentOverlayStatus.RunningTool -> shortToolText(name)
+        is AgentOverlayStatus.HostedToolRunning -> shortToolText(name)
         AgentOverlayStatus.Paused -> getString(R.string.overlay_paused)
         AgentOverlayStatus.Stopping -> getString(R.string.overlay_stopping)
         AgentOverlayStatus.GeneratingAnswer -> getString(R.string.execution_chip_answering)
         else -> getString(R.string.overlay_reasoning)
     }
 
+    /** 岛收起态只有约 7 个字宽，超出直接截断，避免被系统裁成半截。 */
+    private fun shortToolText(name: String): String {
+        val full = runCatching { toolDisplayName(resources, name) }.getOrNull().orEmpty()
+        if (full.isBlank()) return getString(R.string.execution_chip_running)
+        return if (full.length <= ISLAND_TEXT_MAX_CHARS) {
+            full
+        } else {
+            full.take(ISLAND_TEXT_MAX_CHARS - 1) + "…"
+        }
+    }
+
     companion object {
+        /** 岛收起态可完整显示的字符数，超出按「前 N-1 + …」截断。 */
+        private const val ISLAND_TEXT_MAX_CHARS = 7
         private const val CHANNEL = "eta_execution"
         private const val NOTIFICATION_ID = 1107
         private const val ACTION_STOP = "io.github.mangi.eta.action.STOP_USER_EXECUTION"
