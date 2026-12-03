@@ -328,9 +328,14 @@ internal object VivoIslandBridge {
         val builderClass = Class.forName("$PREFIX" + "data.AtomIslandsBean\$Builder", false, loader)
         val builder = builderClass.getDeclaredConstructor().newInstance()
 
+        var okCount = 0
         fun field(name: String, type: Class<*>, value: Any?) {
             runCatching { builderClass.getMethod(name, type).invoke(builder, value) }
-                .onFailure { logger.warn("island 字段 $name 不可用: ${it.javaClass.simpleName}") }
+                .onSuccess { okCount++ }
+                .onFailure {
+                    logger.warn("island 字段 $name 不可用: ${it.javaClass.simpleName}")
+                    android.util.Log.w("EtaDiag", "island field $name($type) 失败: ${it.javaClass.simpleName}: ${it.message}")
+                }
         }
 
         field("buildId", String::class.java, id)
@@ -408,10 +413,12 @@ internal object VivoIslandBridge {
             receiverClass.getMethod("notifyAtomIsland", builderClass).invoke(receiver, builder)
         }.onSuccess {
             logger.debug { "island 已投递: $id → $content" }
+            android.util.Log.w("EtaDiag", "island 投递成功 id=$id fields=$okCount content=${content.take(20)}")
         }.onFailure {
             // InvocationTargetException 的 message 总是 null，真正原因在 cause 里。
             val cause = it.cause ?: it
             logger.warn("island 投递失败: ${cause.javaClass.simpleName}: ${cause.message}")
+            android.util.Log.w("EtaDiag", "island 投递失败: ${cause.javaClass.simpleName}: ${cause.message}")
         }
     }
 
