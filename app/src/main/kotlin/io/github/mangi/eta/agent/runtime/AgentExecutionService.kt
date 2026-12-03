@@ -15,6 +15,7 @@ import android.os.Looper
 import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.overlay.AgentOverlayStatus
 import io.github.mangi.eta.agent.overlay.localizedText
+import io.github.mangi.eta.agent.overlay.islandActionText
 import io.github.mangi.eta.agent.overlay.toolDisplayName
 import io.github.mangi.eta.agent.island.VivoCapsuleExtras
 import io.github.mangi.eta.agent.island.VivoIslandPublisher
@@ -241,7 +242,9 @@ internal class AgentExecutionService : Service() {
 
     /** 岛收起态只有约 7 个字宽，超出直接截断，避免被系统裁成半截。 */
     private fun shortToolText(name: String): String {
-        val full = runCatching { toolDisplayName(resources, name) }.getOrNull().orEmpty()
+        // 先用岛专用短词（「执行命令」「打开应用」「点击」），没有再退回工具中文名。
+        val full = islandActionText(name)
+            ?: runCatching { toolDisplayName(resources, name) }.getOrNull().orEmpty()
         if (full.isBlank()) return getString(R.string.execution_chip_running)
         return if (full.length <= ISLAND_TEXT_MAX_CHARS) {
             full

@@ -119,3 +119,48 @@ internal fun toolDisplayNameResource(name: String): Int? = when (name) {
     "get_logcat" -> R.string.tool_get_logcat
     else -> null
 }
+
+/**
+ * 状态栏岛收起态专用的超短动作词。
+ *
+ * 岛收起时只有约 7 个字宽，工具中文名（如「执行终端命令」）会被裁；
+ * 这里按"用户能一眼看懂在干什么"给最短的说法，未覆盖的工具返回 null，
+ * 由调用方回退到 [toolDisplayName]。不动工具列表里的正式名称。
+ */
+internal fun islandActionText(name: String): String? = when (name) {
+    "terminal", "run_command", "terminal_job", "terminal_daemon" -> "执行命令"
+    "launch_app" -> "打开应用"
+    "open_uri" -> "打开链接"
+    "search_apps" -> "找应用"
+    "observe_screen" -> "看屏幕"
+    "present_to_user" -> "交给你"
+    "release_gui" -> "交还控制"
+    "tap", "tap_element", "tap_area" -> "点击"
+    "long_press", "long_press_element" -> "长按"
+    "swipe" -> "滑动"
+    "scroll", "scroll_element" -> "滚动"
+    "type_text", "input_text", "replace_text", "clear_text" -> "输入文字"
+    "press_key" -> "按键"
+    "wait", "wait_for_text", "wait_for_package" -> "等待"
+    "get_clipboard", "set_clipboard", "paste_text" -> "剪贴板"
+    "browser_use" -> "浏览网页"
+    "web_search" -> "搜索网页"
+    "fetch_url" -> "读网页"
+    "read_file" -> "读文件"
+    "write_file", "edit_file" -> "写文件"
+    "list_directory", "glob_files", "grep_files" -> "找文件"
+    "stat_file" -> "看文件"
+    "memory_get" -> "查记忆"
+    "memory_write" -> "记笔记"
+    "subagent", "subagent_profile" -> "派子任务"
+    "skills_list", "skills_read", "skills_read_resource" -> "读技能"
+    "generate_image" -> "生成图片"
+    "get_current_context" -> "看时间"
+    "device_status", "network_info" -> "查设备"
+    "set_alarm", "set_timer" -> "设提醒"
+    "media_control" -> "控制播放"
+    "set_volume" -> "调音量"
+    "inspect_app" -> "看应用"
+    "get_logcat" -> "看日志"
+    else -> null
+}
