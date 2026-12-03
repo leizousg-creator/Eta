@@ -30,7 +30,12 @@ class ModuleMain : XposedModule() {
 
     override fun onModuleLoaded(param: ModuleLoadedParam) {
         currentProcessName = param.processName
+        // 诊断用：框架侧 module.log 在部分分支（尤其 aevix 1.1）不落 logcat，
+        // 出现「注入了但一条日志都没有」时完全无法判断模块入口是否跑过。
+        // 这里直接走 android.util.Log，任何情况都能在 logcat 里看到。
+        android.util.Log.w("EtaDiag", "onModuleLoaded process=${param.processName}")
         if (!shouldKeepLifecycleCallbacks(param)) {
+            android.util.Log.w("EtaDiag", "detach: process=${param.processName} 不在保留名单")
             detach()
             return
         }
@@ -106,6 +111,7 @@ class ModuleMain : XposedModule() {
             // ETA-FORK: vivo 原子岛本体所在进程。岛的内部 API 只有在这里可用，
             // 主进程（AgentExecutionService）发广播过来，由 bridge 直接投递 bean。
             ModuleConfig.VIVO_ISLAND_PACKAGE -> {
+                android.util.Log.w("EtaDiag", "packageReady vivo.island proc=$currentProcessName")
                 if (isCurrentPackageProcess(ModuleConfig.VIVO_ISLAND_PACKAGE)) {
                     recordInstallation(VivoIslandBridge.install(this, logger, param.classLoader))
                 }

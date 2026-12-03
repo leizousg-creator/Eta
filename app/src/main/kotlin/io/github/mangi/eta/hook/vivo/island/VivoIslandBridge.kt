@@ -75,6 +75,7 @@ internal object VivoIslandBridge {
     ): HookInstallation {
         val hooks = HookRegistrar(module, rootLogger, "VivoIsland")
         val logger = hooks.logger
+        android.util.Log.w("EtaDiag", "VivoIslandBridge.install enter loader=${classLoader.javaClass.simpleName}")
 
         return hooks.install {
             probe(classLoader, logger)

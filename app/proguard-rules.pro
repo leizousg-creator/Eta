@@ -24,8 +24,12 @@
 # 允许入口类混淆时，需要同步改写 java_init.list，避免 release 裁剪后模块失效。
 -dontwarn io.github.libxposed.annotation.**
 -adaptresourcefilecontents META-INF/xposed/java_init.list
--keep,allowoptimization,allowobfuscation class io.github.mangi.eta.ModuleMain {
+# 入口类名不允许混淆：java_init.list 里写的是类名，R8 一旦把 ModuleMain 压成
+# 顶层短名，框架侧 Class.forName 拿到的名字就依赖 -adaptresourcefilecontents 的
+# 文本替换，改错一次模块就静默不加载，且没有任何日志。这里直接钉死原始类名。
+-keep,allowoptimization class io.github.mangi.eta.ModuleMain {
     public <init>();
+    *;
 }
 
 # R8 默认规则已覆盖 Compose 运行时；Miuix 图标是普通 Kotlin 代码，允许 R8 裁掉未使用图标。
