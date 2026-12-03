@@ -128,7 +128,15 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
         serviceScope.launch {
             VirtualDisplayController.snapshots.collect { snapshot ->
                 if (overlayHost.updateVirtualDisplay(snapshot)) {
-                    displayedRun?.let(::syncActiveRunOverlayVisibility)
+                    // 虚拟屏一起来就得把当前 run 绑上：GUI 任务不一定申请 GuiControl
+                    // （launch_app 这类工具不需要控制权，但虚拟屏照样会起来），
+                    // 没有绑定的话 displayedRun 为空，浮窗永远同步不到，用户就只看到
+                    // 「虚拟屏在跑、屏幕上什么都没有」。
+                    val target = displayedRun ?: runs.all().firstOrNull { run -> !run.session.isTerminal }
+                    if (target != null) {
+                        if (displayedRun == null) bindDisplayedRun(target)
+                        syncActiveRunOverlayVisibility(target)
+                    }
                     publishExecutionState()
                 }
             }
@@ -1025,10 +1033,13 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
             if (suppress) dismissResult(run)
             return
         }
-        // 只有真正持有手机操作权的任务（或显式打开常驻开关）才在切后台时把浮窗放出来。
-        // 否则普通对话任务一离开 Eta 就会盖一层卡片，正是「哪个界面都有」的来源。
+        // 虚拟屏在跑就一定要显示浮窗：那是「机器正在操作屏幕」的唯一提示，
+        // 和有没有拿到 GuiControl 无关。开关只放宽到纯对话任务。
         val ownsGui = guiControl.state.value.ownerRunId == run.runId
-        if (!ownsGui && !Prefs.isEnabled(Prefs.Keys.AGENT_OVERLAY_ALWAYS_VISIBLE)) {
+        val wantsOverlay = ownsGui ||
+            overlayHost.virtualDisplayActive ||
+            Prefs.isEnabled(Prefs.Keys.AGENT_OVERLAY_ALWAYS_VISIBLE)
+        if (!wantsOverlay) {
             removeAmbientWindows()
             return
         }
