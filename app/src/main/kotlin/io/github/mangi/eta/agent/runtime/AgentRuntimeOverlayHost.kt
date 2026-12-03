@@ -274,46 +274,37 @@ internal class AgentRuntimeOverlayHost(
         }
     }
 
-    /** 读屏脉冲的代次，用来丢弃过期的自动隐藏。 */
-    private var glowHideToken = 0
-
     /**
-     * 读主屏时闪一下氛围光，告诉用户「现在正在读屏幕」。
+     * 开始「读取 / 操作屏幕」：点亮边缘光圈。
      *
-     * 和胶囊解耦：胶囊只负责任务状态，光圈只负责读屏提示，
-     * 两者可以各自独立出现，也可以同时不在。
+     * 和胶囊解耦：胶囊只负责任务状态，光圈只负责读屏提示。
+     * 官方是读屏期间持续亮、结束就灭，所以这里不设超时，由 release 收尾。
      */
-    fun pulseScreenReadGlow(durationMs: Long = SCREEN_READ_GLOW_MS) {
+    fun showScreenReadGlow() {
+        if (glowView != null) return
         val wm = windowManager
             ?: (overlayContext().getSystemService(Context.WINDOW_SERVICE) as? WindowManager)
             ?: return
         windowManager = wm
-        if (glowView == null) {
-            val glow = createOverlayComposeView {
-                AgentOverlayGlow(
-                    state = state.value,
-                    corners = screenCornerRadii(),
-                    virtualDisplay = virtualDisplayState.value,
-                )
-            }
-            val glowLp = glowLayoutParams(fullScreen = true)
-            runCatching { wm.addView(glow, glowLp) }.onFailure { throwable ->
-                AndroidAgentLogger.warnThrottled("runtime_glow_add_view_failed") {
-                    "Agent runtime glow addView failed: type=${throwable.safeLogType()}"
-                }
-            }
-            glowView = glow
-            glowParams = glowLp
+        val glow = createOverlayComposeView {
+            AgentOverlayGlow(
+                state = state.value,
+                corners = screenCornerRadii(),
+                virtualDisplay = virtualDisplayState.value,
+            )
         }
-        glowHideToken++
-        val token = glowHideToken
-        mainHandler.postDelayed({
-            if (token == glowHideToken) removeScreenReadGlow()
-        }, durationMs)
+        val glowLp = glowLayoutParams(fullScreen = true)
+        runCatching { wm.addView(glow, glowLp) }.onFailure { throwable ->
+            AndroidAgentLogger.warnThrottled("runtime_glow_add_view_failed") {
+                "Agent runtime glow addView failed: type=${throwable.safeLogType()}"
+            }
+        }
+        glowView = glow
+        glowParams = glowLp
     }
 
-    fun removeScreenReadGlow() {
-        glowHideToken++
+    /** 读屏/操作结束，熄掉光圈。 */
+    fun hideScreenReadGlow() {
         glowView?.let { view -> runCatching { windowManager?.removeView(view) } }
         glowView = null
         glowParams = null
@@ -594,8 +585,6 @@ internal class AgentRuntimeOverlayHost(
         (dp * serviceContext.resources.displayMetrics.density).toInt()
 
     private companion object {
-        /** 读屏光圈停留时长：够看清，又不至于长时间盖在屏幕上。 */
-        const val SCREEN_READ_GLOW_MS = 1_200L
         const val RESULT_CARD_HEIGHT_RATIO = 0.5f
         const val CAPSULE_WINDOW_WIDTH_DP = 272
         const val CAPSULE_STAGE_WINDOW_WIDTH_DP = 324

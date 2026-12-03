@@ -117,9 +117,10 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
         overlayHost.attach()
         // 读屏光圈：截屏路径通过进程内信号打过来，由这里决定怎么显示/收起。
-        ScreenReadGlowSignal.register {
-            mainHandler.post { overlayHost.pulseScreenReadGlow() }
-        }
+        ScreenReadGlowSignal.register(
+            begin = { mainHandler.post { overlayHost.showScreenReadGlow() } },
+            end = { mainHandler.post { overlayHost.hideScreenReadGlow() } },
+        )
         Prefs.localAgentPreferences()?.let { prefs ->
             val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
                 if (key == Prefs.Keys.AGENT_KEEP_SCREEN_ON_ENABLED) {
@@ -1073,8 +1074,17 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
         setKeepScreenOn(enabled)
     }
 
+    /** GUI 控制权是否已经把光圈计进去了，避免重复 acquire/release。 */
+    private var guiGlowHeld = false
+
     private fun applyGuiControlState(guiState: GuiControlCoordinator.State) {
         if (destroyed) return
+        // 操作主屏的整个期间光圈常亮：官方就是「在操作屏幕时一直亮」。
+        val wantGlow = guiState.ownerRunId != null
+        if (wantGlow != guiGlowHeld) {
+            guiGlowHeld = wantGlow
+            if (wantGlow) ScreenReadGlowSignal.acquire() else ScreenReadGlowSignal.release()
+        }
         val owner = guiState.ownerRunId?.let(runs::get)
         if (owner != null && displayedRun !== owner) {
             bindDisplayedRun(owner)
