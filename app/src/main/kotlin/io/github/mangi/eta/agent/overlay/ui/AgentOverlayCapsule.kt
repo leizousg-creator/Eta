@@ -349,14 +349,14 @@ internal fun AgentOverlayCapsule(
                                     CapsuleAction(
                                         icon = Icons.Rounded.PlayArrow,
                                         label = stringResource(R.string.overlay_resume),
-                                        tint = MiuixTheme.colorScheme.primary,
                                         onClick = onResume,
                                     )
                                 }
                                 CapsuleAction(
                                     icon = Icons.Rounded.Stop,
                                     label = stringResource(R.string.action_stop),
-                                    tint = MiuixTheme.colorScheme.error,
+                                    // 纯 error 红在蓝底上偏暗，用浅红保证一眼能找到停止键。
+                                    tint = Color(0xFFFF8A80),
                                     onClick = onStop,
                                 )
                             }
@@ -444,11 +444,22 @@ private fun ThoughtLine(thought: String) {
     )
 }
 
+/**
+ * 卡片上的动作按钮。背景固定用半透明白，而不是 surfaceContainerHigh ——
+ * 卡片底色始终是品牌蓝 #FF4285F4，浅灰按钮配白色图标几乎看不见，
+ * 配 primary 又是同一片蓝，暂停/继续/停止三个键都糊在一起。
+ */
 @Composable
-private fun CapsuleAction(icon: ImageVector, label: String, tint: Color, onClick: () -> Unit) {
+private fun CapsuleAction(
+    icon: ImageVector,
+    label: String,
+    tint: Color = Color.White,
+    background: Color = Color.White.copy(alpha = 0.20f),
+    onClick: () -> Unit,
+) {
     IconButton(
         onClick = onClick,
-        backgroundColor = MiuixTheme.colorScheme.surfaceContainerHigh,
+        backgroundColor = background,
         minWidth = 40.dp,
         minHeight = 34.dp,
         cornerRadius = 17.dp,
