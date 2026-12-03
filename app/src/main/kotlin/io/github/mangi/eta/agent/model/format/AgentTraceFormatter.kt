@@ -61,7 +61,7 @@ internal class AgentTraceFormatter {
                 AppStrings.get(R.string.trace_arg_search_apps, "搜索应用"),
                 toolCall.argumentsJson,
             )
-            "launch_app" -> AppStrings.get(R.string.trace_arg_launch_app, "打开应用")
+            "launch_app" -> summarizeLaunchAppArguments(toolCall.argumentsJson)
             "present_to_user" -> AppStrings.get(R.string.trace_arg_present_to_user, "呈现到主屏")
             "get_current_context" -> AppStrings.get(R.string.trace_arg_get_current_context, "读取时间与位置")
             "observe_screen" -> summarizeObservationArguments(toolCall.argumentsJson)
@@ -214,6 +214,19 @@ internal class AgentTraceFormatter {
         listOfNotNull(label, safeHttpHost(arguments.optString("url"))?.removePrefix("www.")).joinToString(" · ")
     }.getOrDefault(AppStrings.get(R.string.trace_arg_fetch_url, "读取网页"))
 
+    /** 「打开 设置」比光写「打开应用」有用；没给名字时退回通用文案。 */
+    private fun summarizeLaunchAppArguments(argumentsJson: String): String = runCatching {
+        val arguments = JSONObject(argumentsJson)
+        val name = arguments.optString("app_name").trim().ifBlank {
+            arguments.optString("package_name").trim().substringAfterLast('.')
+        }
+        if (name.isBlank()) {
+            AppStrings.get(R.string.trace_arg_launch_app, "打开应用")
+        } else {
+            AppStrings.get(R.string.trace_arg_launch_app_named, "打开 %1$s").format(name)
+        }
+    }.getOrDefault(AppStrings.get(R.string.trace_arg_launch_app, "打开应用"))
+
     private fun summarizeTerminalArguments(toolName: String, argumentsJson: String): String =
         runCatching {
             val arguments = JSONObject(argumentsJson)
@@ -224,9 +237,16 @@ internal class AgentTraceFormatter {
             val environment = if (hasEnvironment) arguments.optString("environment", "android").terminalEnvironmentLabel() else null
             val identity = arguments.optString("identity")
                 .takeIf { it == "root" || it == "user" }
+            // 带上命令的第一个词：光看「终端 · 执行 · Android」不知道在跑什么，
+            // 「终端 · 执行 · ls」才有信息量。
+            val commandWord = arguments.optString("command").trim()
+                .lineSequence().firstOrNull().orEmpty()
+                .substringBefore(' ').trim()
+                .takeIf { it.isNotEmpty() && it.length <= 12 && !it.startsWith("-") }
             buildList {
                 add(terminalLabel(toolName))
                 add(action)
+                commandWord?.let(::add)
                 environment?.let(::add)
                 identity?.let(::add)
                 if (arguments.optBoolean("async", false)) {
