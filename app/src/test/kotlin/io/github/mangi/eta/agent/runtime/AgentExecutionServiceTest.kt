@@ -94,7 +94,8 @@ class AgentExecutionServiceTest {
             assertNull(notification.extras.getCharSequence(Notification.EXTRA_SUB_TEXT))
             assertNull(notification.getLargeIcon())
             assertTrue(notification.extras.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER))
-            assertEquals(context.getString(R.string.execution_chip_running), notification.extras.getString("android.shortCriticalText"))
+            // 岛/通知的短文案现在跟随工具动作（tap_element → 「点击元素」），不再统一「操作中」。
+            assertEquals(context.getString(R.string.tool_tap_element), notification.extras.getString("android.shortCriticalText"))
             assertEquals(
                 listOf(
                     context.getString(R.string.execution_action_open),
