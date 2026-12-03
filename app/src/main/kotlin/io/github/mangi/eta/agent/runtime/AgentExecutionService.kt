@@ -114,6 +114,9 @@ internal class AgentExecutionService : Service() {
         if (leases.closeOwnerIfIdle(owner)) {
             foregroundActive = false
             stopForeground(STOP_FOREGROUND_REMOVE)
+            // 任务结束要把岛状态清掉：provider 一直返回上一次的文案时，
+            // 岛进程每 3 秒轮询到的还是「操作中」，岛就永远撤不下来。
+            VivoIslandPublisher.hide(this)
             stopSelf()
         } else {
             getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification())

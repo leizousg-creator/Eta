@@ -257,12 +257,15 @@ internal object VivoIslandBridge {
                     )?.use { cursor ->
                         if (cursor.moveToFirst()) cursor.getString(0).orEmpty() else null
                     }
-                    if (text != null && text != last) {
-                        last = text
-                        if (text.isEmpty()) {
+                    // null = Eta 进程不在或 provider 未就绪，等价于"没有任务"，一律撤岛；
+                    // 否则 Eta 被杀掉后岛会留着最后一句状态不消失。
+                    val status = text.orEmpty()
+                    if (status != last) {
+                        last = status
+                        if (status.isEmpty()) {
                             deleteAtomIsland(context, ISLAND_ID, logger)
                         } else {
-                            notifyAtomIsland(context, ISLAND_ID, text, MAIN_ACTIVITY, 600, logger)
+                            notifyAtomIsland(context, ISLAND_ID, status, MAIN_ACTIVITY, 600, logger)
                         }
                     }
                 }.onFailure { logger.warn("island 轮询失败: ${it.javaClass.simpleName}: ${it.message}") }
