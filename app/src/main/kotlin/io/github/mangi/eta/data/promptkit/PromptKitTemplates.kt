@@ -130,6 +130,12 @@ internal object PromptKitTemplates {
             summary = "Astra 事务提交规范 · 适合 GPT-6.0",
             assetName = "promptkit-presets/v5-gpt6-astra.md",
         ),
+        PromptKitTemplate(
+            id = "codex-v6",
+            name = "Codex V6 · 计划与续跑",
+            summary = "只读调研 → 决策完备计划 → 分步执行；证据优先、目标不缩水",
+            assetName = "promptkit-presets/v6-codex.md",
+        ),
     )
 
     fun find(id: String): PromptKitTemplate? = all.firstOrNull { it.id == id }
