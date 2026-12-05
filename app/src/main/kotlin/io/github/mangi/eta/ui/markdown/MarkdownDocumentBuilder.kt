@@ -153,7 +153,12 @@ private class BlockConverter(
             }
         }
         if (body.endsWith('\n')) body.setLength(body.length - 1)
-        return MarkdownCode(node.startOffset, language, AnnotatedString(body.toString()))
+        val bodyText = body.toString()
+        // ```mermaid 交给离线引擎画图，不再当普通代码块展示。
+        if (language.equals("mermaid", ignoreCase = true)) {
+            return MarkdownDiagram(node.startOffset, bodyText, AnnotatedString(bodyText))
+        }
+        return MarkdownCode(node.startOffset, language, AnnotatedString(bodyText))
     }
 
     private fun indentedCode(node: ASTNode): MarkdownBlock {

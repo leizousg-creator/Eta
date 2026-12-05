@@ -158,7 +158,7 @@ internal fun LazyMarkdownContent(
 }
 
 @Immutable
-private class MarkdownRenderScope(
+internal class MarkdownRenderScope(
     val style: MarkdownStyle,
     val reveal: SmoothTextRevealCoordinator?,
     val inQuote: Boolean = false,
@@ -204,6 +204,7 @@ private fun MarkdownBlockView(block: MarkdownBlock, scope: MarkdownRenderScope) 
             modifier = Modifier.semantics { heading() },
         )
         is MarkdownCode -> MarkdownCodeBlock(block, scope)
+        is MarkdownDiagram -> MarkdownDiagramBlock(block, scope)
         is MarkdownMath -> MarkdownDisplayMathBlock(
             block = block,
             style = scope.style,

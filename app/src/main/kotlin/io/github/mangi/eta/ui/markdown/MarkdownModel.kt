@@ -66,6 +66,18 @@ internal data class MarkdownCode(
 ) : MarkdownTextBlock
 
 /**
+ * Mermaid 流程图（```mermaid 代码块）。
+ *
+ * [source] 原样交给离线引擎渲染；[text] 保留原文，复制与渲染失败时都能拿到内容。
+ */
+@Immutable
+internal data class MarkdownDiagram(
+    override val offset: Int,
+    val source: String,
+    override val text: AnnotatedString,
+) : MarkdownTextBlock
+
+/**
  * 独立块级数学公式（`$$...$$` 或 `\[...\]`）。
  *
  * [displayList] 由后台线程经 RaTeX 预排版；解析失败或原生引擎不可用时为 `null`，
