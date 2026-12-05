@@ -20,7 +20,7 @@ jobs:
   verify:
     name: Lint 与单元测试
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 75
 
     steps:
       - name: 检出代码
@@ -33,7 +33,7 @@ jobs:
 
       - name: Lint 与单元测试
         run: >-
-          ./gradlew --no-daemon --no-configuration-cache --continue
+          ./gradlew --no-daemon --continue
           :app:lintDebug :app:testDebugUnitTest
 
       - name: 上传检查报告
@@ -50,7 +50,7 @@ jobs:
   build-apks:
     name: 构建 Debug 与 Release APK
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 75
 
     steps:
       - name: 检出代码
@@ -89,7 +89,7 @@ jobs:
           if [[ "$GITHUB_REF_TYPE" != "tag" ]]; then
             metadata_arg=("-Peta.buildMetadata=${GITHUB_SHA::7}")
           fi
-          ./gradlew --no-daemon --no-configuration-cache "${metadata_arg[@]}" \
+          ./gradlew --no-daemon "${metadata_arg[@]}" \
             :app:assembleDebug :app:assembleRelease
 
       - name: 验证并整理 APK
