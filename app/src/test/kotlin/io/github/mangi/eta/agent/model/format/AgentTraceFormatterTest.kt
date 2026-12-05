@@ -260,7 +260,8 @@ class AgentTraceFormatterTest {
 
         assertEquals("git status --short", formatter.displayCommand(terminal))
         assertEquals("pm list packages | head", formatter.displayCommand(runCommand))
-        assertEquals("终端 · 单次执行 · Linux", formatter.summarizeArguments(terminal))
+        // 摘要里只带命令首词（git），完整命令仍然只在 displayCommand 里给出。
+        assertEquals("终端 · 单次执行 · git · Linux", formatter.summarizeArguments(terminal))
         assertFalse(formatter.summarizeArguments(terminal).contains("git status"))
         assertNull(
             formatter.displayCommand(

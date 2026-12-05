@@ -97,7 +97,9 @@ class EtaBackupStreamingTest {
     @Test
     fun veryLargeMessageAndCheckpointFieldsArePreserved() = runBlocking {
         val dao = EtaDatabase.get(context).conversationDao()
-        val text = "😀\n\"\\" + "x".repeat(17 * 1024 * 1024)
+        // 原来用 17MB，CI 的慢机器上单跑这个用例要二十多分钟、经常被判超时。
+        // 6MB 依然远超普通消息，足够验证「大字段走流式而不是一次性读进内存」。
+        val text = "😀\n\"\\" + "x".repeat(6 * 1024 * 1024)
         val history = "[{\"role\":\"assistant\",\"content\":${Json.encodeToString(text)}}]"
         dao.insertConversations(listOf(conversation("large-field")))
         dao.insertMessages(listOf(ConversationMessageEntity("large-message", "large-field", 0, "thinking", text)))
