@@ -158,6 +158,15 @@ private class BlockConverter(
         if (language.equals("mermaid", ignoreCase = true)) {
             return MarkdownDiagram(node.startOffset, bodyText, AnnotatedString(bodyText))
         }
+        // ```chart 走结构化图表：JSON 能解析就画图，解析失败退回原文。
+        if (language.equals("chart", ignoreCase = true) || language.equals("echarts", ignoreCase = true)) {
+            return MarkdownChart(
+                offset = node.startOffset,
+                spec = ChartSpecParser.parse(bodyText),
+                rawSource = bodyText,
+                text = AnnotatedString(bodyText),
+            )
+        }
         return MarkdownCode(node.startOffset, language, AnnotatedString(bodyText))
     }
 
