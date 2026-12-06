@@ -159,6 +159,15 @@ private class BlockConverter(
         if (normalized == "mermaid") {
             return MarkdownDiagram(node.startOffset, bodyText, AnnotatedString(bodyText))
         }
+        // ```form / eta-ui 走交互表单。
+        if (normalized == "form" || normalized == "eta-ui" || normalized == "eta-form") {
+            return MarkdownFormBlock(
+                offset = node.startOffset,
+                spec = io.github.mangi.eta.ui.markdown.rich.RichFormParser.parse(bodyText),
+                rawSource = bodyText,
+                text = AnnotatedString(bodyText),
+            )
+        }
         // ```image / ```gallery 走图片网格。
         if (normalized == "image" || normalized == "gallery" || normalized == "images") {
             return MarkdownImageGridBlock(

@@ -189,6 +189,10 @@ internal fun AgentChatBody(
     topInset: Dp = 0.dp,
     modifier: Modifier = Modifier,
 ) {
+    // 表单卡片提交时直接走这里的发送入口（见 RichFormSubmitBus）
+    androidx.compose.runtime.SideEffect {
+        io.github.mangi.eta.ui.markdown.rich.RichFormSubmitBus.submitter = onSubmit
+    }
     val visibleMessages = remember(messages, messageEdit?.targetMessageId, messageEdit?.preserveFollowingMessages) {
         AgentConversationRevisionReducer.visibleMessagesForEdit(
             messages = messages,
