@@ -128,7 +128,13 @@ android {
         unitTests.all {
             // 2132 个 Robolectric 用例串行跑要 20 分钟以上；CI runner 一般 2~4 核，
             // 分两个 fork 并行能把这段压掉近一半。fork 之间是独立 JVM，不共享内存状态。
-            it.maxParallelForks = (Runtime.getRuntime().availableProcessors() / 2).coerceIn(1, 4)
+            // CI runner 核数少（实测 2 核），开多 fork 只会互相抢 CPU；
+            // 本地开发机核多，并行能明显加快，所以按环境区分。
+            it.maxParallelForks = if (System.getenv("CI") != null) {
+                1
+            } else {
+                (Runtime.getRuntime().availableProcessors() / 2).coerceIn(1, 4)
+            }
             it.jvmArgs(
                 "--add-opens=java.base/java.lang=ALL-UNNAMED",
                 "--add-opens=java.base/java.util=ALL-UNNAMED",

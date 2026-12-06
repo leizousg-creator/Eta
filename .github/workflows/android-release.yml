@@ -45,8 +45,8 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-  verify-test-a:
-    name: 单元测试 A（agent 模型/终端/语音）
+  verify-test:
+    name: 单元测试
     runs-on: ubuntu-latest
     timeout-minutes: 75
 
@@ -59,75 +59,14 @@ jobs:
       - name: 配置构建环境
         uses: ./.github/actions/setup-build
 
-      # 325 个测试类串行要半小时以上；按包切成三片并行，每片各跑一部分。
-      - name: 单元测试 A（agent 模型/终端/语音）
-        run: >-
-          ./gradlew --no-daemon --continue :app:testDebugUnitTest
-          --tests "io.github.mangi.eta.agent.model.*" --tests "io.github.mangi.eta.agent.terminal.*" --tests "io.github.mangi.eta.agent.voice.*"
+      - name: 单元测试
+        run: ./gradlew --no-daemon --continue :app:testDebugUnitTest
 
       - name: 上传检查报告
         if: failure()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
-          name: verify-test-a-reports
-          path: app/build/test-results/
-          if-no-files-found: ignore
-          retention-days: 7
-
-  verify-test-b:
-    name: 单元测试 B（agent 运行时与其余）
-    runs-on: ubuntu-latest
-    timeout-minutes: 75
-
-    steps:
-      - name: 检出代码
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          persist-credentials: false
-
-      - name: 配置构建环境
-        uses: ./.github/actions/setup-build
-
-      # 325 个测试类串行要半小时以上；按包切成三片并行，每片各跑一部分。
-      - name: 单元测试 B（agent 运行时与其余）
-        run: >-
-          ./gradlew --no-daemon --continue :app:testDebugUnitTest
-          --tests "io.github.mangi.eta.agent.runtime.*" --tests "io.github.mangi.eta.agent.tool.*" --tests "io.github.mangi.eta.agent.device.*" --tests "io.github.mangi.eta.agent.accessibility.*" --tests "io.github.mangi.eta.agent.skill.*" --tests "io.github.mangi.eta.agent.context.*" --tests "io.github.mangi.eta.agent.web.*" --tests "io.github.mangi.eta.agent.browser.*" --tests "io.github.mangi.eta.agent.auth.*" --tests "io.github.mangi.eta.agent.virtualdisplay.*" --tests "io.github.mangi.eta.agent.roleplay.*" --tests "io.github.mangi.eta.agent.overlay.*" --tests "io.github.mangi.eta.agent.memory.*" --tests "io.github.mangi.eta.agent.mcp.*" --tests "io.github.mangi.eta.agent.subagent.*" --tests "io.github.mangi.eta.agent.scheduler.*" --tests "io.github.mangi.eta.agent.phone.*" --tests "io.github.mangi.eta.agent.media.*" --tests "io.github.mangi.eta.agent.imagegen.*"
-
-      - name: 上传检查报告
-        if: failure()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
-        with:
-          name: verify-test-b-reports
-          path: app/build/test-results/
-          if-no-files-found: ignore
-          retention-days: 7
-
-  verify-test-c:
-    name: 单元测试 C（ui/data/hook 等）
-    runs-on: ubuntu-latest
-    timeout-minutes: 75
-
-    steps:
-      - name: 检出代码
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          persist-credentials: false
-
-      - name: 配置构建环境
-        uses: ./.github/actions/setup-build
-
-      # 325 个测试类串行要半小时以上；按包切成三片并行，每片各跑一部分。
-      - name: 单元测试 C（ui/data/hook 等）
-        run: >-
-          ./gradlew --no-daemon --continue :app:testDebugUnitTest
-          --tests "io.github.mangi.eta.ui.*" --tests "io.github.mangi.eta.data.*" --tests "io.github.mangi.eta.hook.*" --tests "io.github.mangi.eta.core.*" --tests "io.github.mangi.eta.config.*" --tests "io.github.mangi.eta.fork.*" --tests "io.github.mangi.eta.AppProcessPolicyTest"
-
-      - name: 上传检查报告
-        if: failure()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
-        with:
-          name: verify-test-c-reports
+          name: verify-test-reports
           path: app/build/test-results/
           if-no-files-found: ignore
           retention-days: 7
@@ -233,7 +172,7 @@ jobs:
   # 构建 job 持有签名 Secrets，写 Release 的权限单独放在这里，且只在发版标签上运行
   draft-release:
     name: 创建 Release 草稿
-    needs: [verify-lint, verify-test-a, verify-test-b, verify-test-c, build-apks]
+    needs: [verify-lint, verify-test, build-apks]
     if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
     timeout-minutes: 10
