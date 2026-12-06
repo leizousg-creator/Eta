@@ -16,9 +16,11 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # 与打包并行且不接触签名 Secrets；失败不影响 APK 上传，但会阻止发版草稿
-  verify:
-    name: Lint 与单元测试
+  # 与打包并行且不接触签名 Secrets；失败不影响 APK 上传，但会阻止发版草稿。
+  # lint 与单元测试拆成两个 job 并行跑：测试要 20 分钟以上，lint 只要几分钟，
+  # 串在一个 job 里等于白等 lint 那么久。
+  verify-lint:
+    name: Lint
     runs-on: ubuntu-latest
     timeout-minutes: 75
 
@@ -31,19 +33,41 @@ jobs:
       - name: 配置构建环境
         uses: ./.github/actions/setup-build
 
-      - name: Lint 与单元测试
-        run: >-
-          ./gradlew --no-daemon --continue
-          :app:lintDebug :app:testDebugUnitTest
+      - name: Lint
+        run: ./gradlew --no-daemon :app:lintDebug
 
       - name: 上传检查报告
         if: failure()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
-          name: verify-reports
-          path: |
-            app/build/reports/
-            app/build/test-results/
+          name: verify-lint-reports
+          path: app/build/reports/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  verify-test:
+    name: 单元测试
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: 配置构建环境
+        uses: ./.github/actions/setup-build
+
+      - name: 单元测试
+        run: ./gradlew --no-daemon --continue :app:testDebugUnitTest
+
+      - name: 上传检查报告
+        if: failure()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: verify-test-reports
+          path: app/build/test-results/
           if-no-files-found: ignore
           retention-days: 7
 
@@ -148,7 +172,7 @@ jobs:
   # 构建 job 持有签名 Secrets，写 Release 的权限单独放在这里，且只在发版标签上运行
   draft-release:
     name: 创建 Release 草稿
-    needs: [verify, build-apks]
+    needs: [verify-lint, verify-test, build-apks]
     if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
     timeout-minutes: 10
