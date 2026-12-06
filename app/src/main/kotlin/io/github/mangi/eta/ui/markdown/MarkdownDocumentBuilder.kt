@@ -158,6 +158,16 @@ private class BlockConverter(
         if (language.equals("mermaid", ignoreCase = true)) {
             return MarkdownDiagram(node.startOffset, bodyText, AnnotatedString(bodyText))
         }
+        // ```task / eta-task / eta-status 走任务状态卡。
+        val normalized = language.orEmpty().lowercase()
+        if (normalized == "task" || normalized == "eta-task" || normalized == "eta-status") {
+            return MarkdownTaskStatus(
+                offset = node.startOffset,
+                spec = io.github.mangi.eta.ui.markdown.rich.TaskStatusParser.parse(bodyText),
+                rawSource = bodyText,
+                text = AnnotatedString(bodyText),
+            )
+        }
         // ```chart 走结构化图表：JSON 能解析就画图，解析失败退回原文。
         if (language.equals("chart", ignoreCase = true) || language.equals("echarts", ignoreCase = true)) {
             return MarkdownChart(

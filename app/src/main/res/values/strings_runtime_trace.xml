@@ -795,4 +795,8 @@
     <string name="runtime_err_image_open_local">Unable to open local image</string>
     <string name="runtime_err_image_ref_unreadable">Image reference is unreadable</string>
     <string name="runtime_err_image_inline_unsupported">Unsupported inline image format</string>
+    <string name="rich_task_status_pending">Pending</string>
+    <string name="rich_task_status_running">Running</string>
+    <string name="rich_task_status_completed">Done</string>
+    <string name="rich_task_status_failed">Failed</string>
 </resources>

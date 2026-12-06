@@ -736,4 +736,8 @@
     <string name="runtime_err_image_open_local">无法打开本地图片</string>
     <string name="runtime_err_image_ref_unreadable">图片引用不可读</string>
     <string name="runtime_err_image_inline_unsupported">不支持的内联图片格式</string>
+    <string name="rich_task_status_pending">待处理</string>
+    <string name="rich_task_status_running">进行中</string>
+    <string name="rich_task_status_completed">已完成</string>
+    <string name="rich_task_status_failed">失败</string>
 </resources>

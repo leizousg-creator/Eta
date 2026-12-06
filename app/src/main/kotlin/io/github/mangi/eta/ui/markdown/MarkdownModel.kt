@@ -89,6 +89,17 @@ internal data class MarkdownChart(
 ) : MarkdownTextBlock
 
 /**
+ * 任务状态卡（```task 代码块）。[spec] 解析失败时为 null，界面退回原文。
+ */
+@Immutable
+internal data class MarkdownTaskStatus(
+    override val offset: Int,
+    val spec: io.github.mangi.eta.ui.markdown.rich.TaskStatusSpec?,
+    val rawSource: String,
+    override val text: AnnotatedString,
+) : MarkdownTextBlock
+
+/**
  * 独立块级数学公式（`$$...$$` 或 `\[...\]`）。
  *
  * [displayList] 由后台线程经 RaTeX 预排版；解析失败或原生引擎不可用时为 `null`，

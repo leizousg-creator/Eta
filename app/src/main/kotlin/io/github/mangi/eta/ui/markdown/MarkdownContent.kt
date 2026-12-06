@@ -206,6 +206,7 @@ private fun MarkdownBlockView(block: MarkdownBlock, scope: MarkdownRenderScope) 
         is MarkdownCode -> MarkdownCodeBlock(block, scope)
         is MarkdownDiagram -> MarkdownDiagramBlock(block, scope)
         is MarkdownChart -> MarkdownChartBlock(block, scope)
+        is MarkdownTaskStatus -> MarkdownTaskStatusBlock(block, scope)
         is MarkdownMath -> MarkdownDisplayMathBlock(
             block = block,
             style = scope.style,
