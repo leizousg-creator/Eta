@@ -100,6 +100,17 @@ internal data class MarkdownTaskStatus(
 ) : MarkdownTextBlock
 
 /**
+ * 图片网格块（```image / ```gallery 代码块）。[spec] 解析失败时为 null，退回原文。
+ */
+@Immutable
+internal data class MarkdownImageGridBlock(
+    override val offset: Int,
+    val spec: io.github.mangi.eta.ui.markdown.rich.ImageGridSpec?,
+    val rawSource: String,
+    override val text: AnnotatedString,
+) : MarkdownTextBlock
+
+/**
  * 独立块级数学公式（`$$...$$` 或 `\[...\]`）。
  *
  * [displayList] 由后台线程经 RaTeX 预排版；解析失败或原生引擎不可用时为 `null`，

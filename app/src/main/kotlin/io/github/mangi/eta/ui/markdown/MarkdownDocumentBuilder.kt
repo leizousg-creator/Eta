@@ -154,12 +154,21 @@ private class BlockConverter(
         }
         if (body.endsWith('\n')) body.setLength(body.length - 1)
         val bodyText = body.toString()
+        val normalized = language.orEmpty().lowercase()
         // ```mermaid 交给离线引擎画图，不再当普通代码块展示。
-        if (language.equals("mermaid", ignoreCase = true)) {
+        if (normalized == "mermaid") {
             return MarkdownDiagram(node.startOffset, bodyText, AnnotatedString(bodyText))
         }
+        // ```image / ```gallery 走图片网格。
+        if (normalized == "image" || normalized == "gallery" || normalized == "images") {
+            return MarkdownImageGridBlock(
+                offset = node.startOffset,
+                spec = io.github.mangi.eta.ui.markdown.rich.ImageGridParser.parse(bodyText),
+                rawSource = bodyText,
+                text = AnnotatedString(bodyText),
+            )
+        }
         // ```task / eta-task / eta-status 走任务状态卡。
-        val normalized = language.orEmpty().lowercase()
         if (normalized == "task" || normalized == "eta-task" || normalized == "eta-status") {
             return MarkdownTaskStatus(
                 offset = node.startOffset,
