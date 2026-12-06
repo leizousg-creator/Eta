@@ -330,7 +330,12 @@ private fun MarkdownCodeBlock(block: MarkdownCode, scope: MarkdownRenderScope) {
                 .horizontalScroll(rememberScrollState())
                 .padding(horizontal = 14.dp, vertical = 11.dp),
         ) {
-            MarkdownText(block, style.code, scope, softWrap = false)
+            // 语法高亮只做一次（按内容 + 语言 + 明暗缓存），重组不重复扫描；
+            // 认不出语言时 highlight 原样返回，等同于现在的不高亮。
+            val highlighted = remember(block.text, block.language, style.isDark) {
+                CodeHighlighter.highlight(block.text, block.language, style.isDark)
+            }
+            MarkdownText(block.copy(text = highlighted), style.code, scope, softWrap = false)
         }
     }
 }
