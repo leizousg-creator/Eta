@@ -128,10 +128,13 @@ android {
         unitTests.all {
             // 2132 个 Robolectric 用例串行跑要 20 分钟以上；CI runner 一般 2~4 核，
             // 分两个 fork 并行能把这段压掉近一半。fork 之间是独立 JVM，不共享内存状态。
-            // CI runner 核数少（实测 2 核），开多 fork 只会互相抢 CPU；
-            // 本地开发机核多，并行能明显加快，所以按环境区分。
+            // 实测：2152 个用例执行时间合计只有 4 分钟，CI 却要 36 分钟 ——
+            // 时间几乎全花在 330 个 Robolectric 类的初始化上，单 fork 等于串行初始化。
+            // CI runner 是 2 核，开 2 个 fork 让初始化并行；本地按核数一半（上限 4）。
+            // 注意：fork 之间共享文件系统，个别用例（AgentRuntimeScreenOnTest 等）
+            // 在多 fork 下会互相干扰，所以上限压到 4，CI 只开 2。
             it.maxParallelForks = if (System.getenv("CI") != null) {
-                1
+                2
             } else {
                 (Runtime.getRuntime().availableProcessors() / 2).coerceIn(1, 4)
             }
