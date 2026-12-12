@@ -125,8 +125,10 @@ import top.yukonga.miuix.kmp.basic.rememberTooltipState
 import top.yukonga.miuix.kmp.squircle.squircleBorder
 import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import androidx.compose.runtime.CompositionLocalProvider
 import io.github.mangi.eta.ui.components.ChatImagePreviewer
 import io.github.mangi.eta.ui.components.LocalChatImagePreviewer
+import io.github.mangi.eta.ui.components.LocalChatMessageIdentity
 import io.github.mangi.eta.ui.components.color
 import io.github.mangi.eta.ui.components.iconForTool
 import io.github.mangi.eta.ui.components.label
@@ -283,8 +285,12 @@ internal fun ChatMessageItem(
     onSelectReplyCandidate: (String, Int) -> Unit = { _, _ -> },
     onEditGeneratedImage: ((String) -> Unit)? = null,
 ) {
-    when (message) {
-        is UserMessageUi -> UserMessageBubble(
+    // 文档卡等交互块用消息身份生成持久化稳定键；分支消息等无 id 场景不提供，退回临时模式。
+    val parentIdentity = LocalChatMessageIdentity.current
+    val messageIdentity = parentIdentity?.let { it.copy(messageId = message.id) }
+    CompositionLocalProvider(LocalChatMessageIdentity provides messageIdentity) {
+        when (message) {
+            is UserMessageUi -> UserMessageBubble(
             message = message,
             assistantOverlay = assistantOverlay,
             actionsEnabled = messageActionsEnabled,
@@ -370,6 +376,7 @@ internal fun ChatMessageItem(
         }
         is ToolSummaryMessageUi -> ToolSummaryInline(message = message, modifier = modifier, compact = compact)
         is SuggestionChipsMessageUi -> SuggestionChipsRow(message = message, onSuggestionClick = onSuggestionClick, modifier = modifier)
+        }
     }
 }
 

@@ -24,7 +24,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 internal fun MarkdownDocumentBlockView(block: MarkdownDocumentBlock, scope: MarkdownRenderScope) {
     val spec = block.spec
     if (spec != null) {
-        MarkdownDocumentCard(spec = spec, style = scope.style)
+        MarkdownDocumentCard(spec = spec, style = scope.style, blockOffset = block.offset)
         return
     }
     val style = scope.style

@@ -9,6 +9,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.mangi.eta.ui.components.chat.AgentChatBody
 import io.github.mangi.eta.ui.components.chat.AgentConversationLoadState
+import io.github.mangi.eta.ui.components.ChatMessageIdentity
+import io.github.mangi.eta.ui.components.LocalChatMessageIdentity
 import io.github.mangi.eta.ui.components.LocalRoleplayChat
 import io.github.mangi.eta.ui.components.LocalAgentBrowserSession
 import io.github.mangi.eta.agent.browser.BrowserSessionRegistry
@@ -55,6 +57,7 @@ internal fun AgentHomeScreen(
             CompositionLocalProvider(
                 LocalRoleplayChat provides state.roleplayChatUi(),
                 LocalAgentBrowserSession provides browser,
+                LocalChatMessageIdentity provides conversationKey?.let { ChatMessageIdentity(it, "") },
             ) {
                 AgentChatBody(
                     messages = state.messages,
