@@ -117,6 +117,20 @@ class AgentMessageQueueReducerTest {
     }
 
     @Test
+    fun restorePoppedQueueItemPreservesCurrentDraftAndIsIdempotent() {
+        val draftImage = PendingImageUi(id = "draft", uri = "u", dataUrl = "d", mimeType = "image/png")
+        val queued = QueuedMessageUi(id = "q-next", content = "queued", immediateInterrupt = true)
+        val state = baseState(isStreaming = false, input = "typing", images = listOf(draftImage))
+        val restored = AgentMessageQueueReducer.restorePoppedAtHead(state, queued)
+
+        assertEquals("typing", restored.input)
+        assertEquals(listOf("draft"), restored.pendingImages.map { it.id })
+        assertEquals(listOf("q-next"), restored.queuedMessages.map { it.id })
+        assertFalse(restored.queuedMessages.single().immediateInterrupt)
+        assertEquals(restored, AgentMessageQueueReducer.restorePoppedAtHead(restored, queued))
+    }
+
+    @Test
     fun pollNextToSendAfterRunRespectsUserStopExceptForImmediateInterrupt() {
         val normalQueue = listOf(
             QueuedMessageUi(id = "q-1", content = "第一条"),

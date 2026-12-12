@@ -33,6 +33,7 @@ internal interface ChunkedTextDao {
 
     suspend fun storeText(table: String, owner: String, field: String, text: String): String {
         deleteTextChunks(table, owner, field)
+        // 即便短文本看起来像内部引用，也必须分块存储；restoreText 会把该前缀解释为引用。
         if (text.length <= CHUNK_CHARS && !text.startsWith(REFERENCE_PREFIX)) return text
         var count = 0
         var offset = 0

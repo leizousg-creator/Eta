@@ -155,8 +155,8 @@ internal fun AgentChatInputBar(
     onReasoningEffortChange: (ReasoningEffort) -> Unit,
     onCompactContext: () -> Unit,
     canCompactContext: Boolean,
-    onSubmit: (String) -> Unit,
-    onInterruptAndSubmit: (String) -> Unit = onSubmit,
+    onSubmit: (String) -> Boolean,
+    onInterruptAndSubmit: (String) -> Boolean = onSubmit,
     onSteerQueuedMessage: (String) -> Unit = {},
     onRecallQueuedMessage: (String, String) -> Unit = { _, _ -> },
     onRemoveQueuedMessage: (String) -> Unit = {},
@@ -192,8 +192,12 @@ internal fun AgentChatInputBar(
                 }
                 textFieldState.text.toString().trim()
             }
-            textFieldState.clearText()
-            onSubmit(toSubmit)
+            if (onSubmit(toSubmit)) {
+                textFieldState.clearText()
+            } else if (draft.isBlank()) {
+                // 按住说话直发失败时，识别结果也要留下，不能因初始草稿为空而丢字。
+                textFieldState.setTextAndPlaceCursorAtEnd(toSubmit)
+            }
         },
         onResult = { recognized ->
             textFieldState.edit {
@@ -508,15 +512,13 @@ internal fun AgentChatInputBar(
                         }
 
                         val showStreamingSend = isStreaming && !isCompacting && canSend
-                        val submitCurrentDraft: (Boolean) -> Unit = { interrupt ->
-                            if (canSend) {
+                        val submitCurrentDraft: (Boolean) -> Boolean = { interrupt ->
+                            if (!canSend) {
+                                false
+                            } else {
                                 dictation.cancel()
-                                val submittedText = textFieldState.text.toString()
-                                textFieldState.clearText()
-                                if (interrupt) {
-                                    onInterruptAndSubmit(submittedText)
-                                } else {
-                                    onSubmit(submittedText)
+                                textFieldState.submitDraftIfAccepted { submittedText ->
+                                    if (interrupt) onInterruptAndSubmit(submittedText) else onSubmit(submittedText)
                                 }
                             }
                         }

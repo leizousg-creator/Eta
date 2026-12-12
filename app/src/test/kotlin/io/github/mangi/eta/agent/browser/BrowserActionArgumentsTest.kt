@@ -16,6 +16,16 @@ import org.robolectric.annotation.Config
 class BrowserActionArgumentsTest {
     private val session = AgentBrowserSession()
     @Test
+    fun navigationAllowsOnlyHttpSchemesWithoutCredentials() {
+        assertEquals("https://example.test/path", normalizedBrowserHttpUrl("https://example.test/path"))
+        assertEquals("http://127.0.0.1/", normalizedBrowserHttpUrl("http://127.0.0.1"))
+        listOf("file:///data/data/private", "content://provider/secret", "javascript:alert(1)", "data:text/html,x",
+            "https://user:pass@example.test/", "", "https://bad\u0001.example").forEach { url ->
+            assertEquals(url, null, normalizedBrowserHttpUrl(url))
+        }
+    }
+
+    @Test
     fun invalidCoordinatesFailBeforeClickCanAccessThePage() {
         listOf("bad", JSONObject().put("value", 10), 0.5, Int.MAX_VALUE.toLong() + 1).forEach { value ->
             listOf("coordinate_x", "coordinate_y").forEach { key ->

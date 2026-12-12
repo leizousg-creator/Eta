@@ -43,6 +43,7 @@ import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 import org.json.JSONTokener
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 internal data class BrowserSessionSnapshot(
     val available: Boolean = false,
@@ -74,6 +75,14 @@ internal data class BrowserToolResult(
     val content: String,
     val images: List<BrowserImage> = emptyList(),
 )
+
+/** browser_use 只允许访问远程 HTTP(S) 页面，拒绝凭据 URL 与本地资源 scheme。 */
+internal fun normalizedBrowserHttpUrl(rawUrl: String): String? {
+    if (rawUrl.isBlank() || rawUrl.length > 8192 || rawUrl.any(Char::isISOControl)) return null
+    val url = rawUrl.toHttpUrlOrNull() ?: return null
+    if (url.username.isNotEmpty() || url.password.isNotEmpty()) return null
+    return url.toString()
+}
 
 /**
  * 同一会话内由 Agent 与用户共享的浏览器页面。
@@ -408,7 +417,8 @@ internal class AgentBrowserSession(
 
     private fun navigate(args: JSONObject): BrowserToolResult {
         val rawUrl = args.optString("url").trim()
-        if (rawUrl.isBlank()) throw BrowserFailure("INVALID_ARGUMENT", "navigate 缺少 url")
+        val safeUrl = normalizedBrowserHttpUrl(rawUrl)
+            ?: throw BrowserFailure("INVALID_ARGUMENT", "navigate 只接受不含凭据的 HTTP(S) 网址")
         val view = ensureWebView()
         val epoch = activeOperationEpoch
         val waiter = LoadWaiter()
@@ -423,13 +433,13 @@ internal class AgentBrowserSession(
             }
             currentError = null
             currentHttpStatus = null
-            currentUrl = rawUrl
-            currentHost = hostOf(rawUrl)
+            currentUrl = safeUrl
+            currentHost = hostOf(safeUrl)
             currentLoading = true
             currentPageVisible = false
             currentProgress = 0
             publishSnapshotOnMain()
-            view.loadUrl(rawUrl)
+            view.loadUrl(safeUrl)
         }
 
         val outcome = try {
@@ -824,12 +834,13 @@ internal class AgentBrowserSession(
                     setBackgroundColor(Color.WHITE)
                     settings.javaScriptEnabled = true
                     settings.domStorageEnabled = true
-                    settings.allowFileAccess = true
-                    settings.allowContentAccess = true
+                    // 远程网页与工具输出均不可信；禁止加载本地 file/content 资源。
+                    settings.allowFileAccess = false
+                    settings.allowContentAccess = false
                     settings.javaScriptCanOpenWindowsAutomatically = true
                     settings.mediaPlaybackRequiresUserGesture = false
-                    settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
-                    settings.safeBrowsingEnabled = false
+                    settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                    settings.safeBrowsingEnabled = true
                     settings.setSupportZoom(true)
                     settings.builtInZoomControls = true
                     settings.displayZoomControls = false
@@ -1150,6 +1161,17 @@ internal class AgentBrowserSession(
     }
 
     private inner class BrowserClient : WebViewClient() {
+        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+            if (webView !== view) return true
+            if (request.url.scheme.equals("http", ignoreCase = true) ||
+                request.url.scheme.equals("https", ignoreCase = true)
+            ) return false
+            if (request.isForMainFrame) {
+                setNavigationErrorOnMain("UNSUPPORTED_SCHEME", "浏览器已阻止非 HTTP(S) 页面跳转")
+            }
+            return true
+        }
+
         override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
             if (webView !== view) return
             currentUrl = url.orEmpty()

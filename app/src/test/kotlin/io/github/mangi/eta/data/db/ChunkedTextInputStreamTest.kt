@@ -5,6 +5,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -33,6 +34,20 @@ class ChunkedTextInputStreamTest {
         val decoded = dao.openTextStream("conversations", "test", "roleplay", stored).bufferedReader().use { it.readText() }
 
         assertEquals(text, decoded)
+    }
+
+    @Test
+    fun shortUserTextBeginningWithInternalReferencePrefixIsStoredAsChunks() = runBlocking(Dispatchers.IO) {
+        val dao = EtaDatabase.get(context).conversationDao()
+        val text = "${ChunkedTextDao.REFERENCE_PREFIX}not-a-reference"
+        val stored = dao.storeText("conversations", "prefix-test", "content", text)
+
+        assertTrue(stored.startsWith(ChunkedTextDao.REFERENCE_PREFIX))
+        assertTrue(stored != text)
+        assertEquals(
+            text,
+            dao.openTextStream("conversations", "prefix-test", "content", stored).bufferedReader().use { it.readText() },
+        )
     }
 
     @Test

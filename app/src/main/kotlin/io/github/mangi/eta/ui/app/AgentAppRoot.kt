@@ -441,7 +441,10 @@ fun AgentAppRoot(
                                                 else agentState.sendCurrentMessage(action.text),
                                             )
                                         }
-                                        is AgentHomeAction.InterruptAndSubmitMessage -> { requestExecutionNotifications(); agentState.interruptAndSendCurrentMessage(action.text) }
+                                        is AgentHomeAction.InterruptAndSubmitMessage -> {
+                                            requestExecutionNotifications()
+                                            action.onResult(agentState.interruptAndSendCurrentMessage(action.text))
+                                        }
                                         is AgentHomeAction.SteerQueuedMessage -> { requestExecutionNotifications(); agentState.steerQueuedMessage(action.id) }
                                         is AgentHomeAction.RecallQueuedMessage -> agentState.recallQueuedMessage(action.id, action.currentDraftText)
                                         is AgentHomeAction.RemoveQueuedMessage -> agentState.removeQueuedMessage(action.id)

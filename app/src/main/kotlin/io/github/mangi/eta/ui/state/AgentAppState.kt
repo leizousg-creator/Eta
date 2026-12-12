@@ -1564,7 +1564,7 @@ internal class AgentAppState(
         val conversationId = selectedConversationId ?: newConversationId().also {
             selectedConversationId = it
         }
-        dispatchMessageToConversation(
+        return dispatchMessageToConversation(
             conversationId = conversationId,
             state = homeState,
             prompt = prompt,
@@ -1573,7 +1573,6 @@ internal class AgentAppState(
             editBoundary = null,
             preserveCurrentDraft = true,
         )
-        return true
     }
 
     fun steerQueuedMessage(id: String) {
@@ -1725,7 +1724,7 @@ internal class AgentAppState(
         val conversationId = selectedConversationId ?: newConversationId().also {
             selectedConversationId = it
         }
-        dispatchMessageToConversation(
+        return dispatchMessageToConversation(
             conversationId = conversationId,
             state = homeState,
             prompt = prompt,
@@ -1733,7 +1732,6 @@ internal class AgentAppState(
             pendingFileReferences = pendingFileReferences,
             editBoundary = editBoundary,
         )
-        return true
     }
 
     private fun steerToActiveRun(
@@ -1785,6 +1783,15 @@ internal class AgentAppState(
         }
     }
 
+    private fun restoreQueuedMessageAtHead(
+        conversationId: String,
+        state: AgentChatHomeUiState,
+        item: QueuedMessageUi,
+    ) {
+        val restored = AgentMessageQueueReducer.restorePoppedAtHead(state, item)
+        if (restored !== state) updateConversation(conversationId, restored, updateTimestamp = false)
+    }
+
     private fun dispatchQueuedMessage(
         conversationId: String?,
         item: QueuedMessageUi,
@@ -1792,7 +1799,10 @@ internal class AgentAppState(
         val targetConversationId = conversationId ?: return
         if (targetConversationId in pendingConversationDeletes) return
         val state = conversationsById[targetConversationId] ?: return
-        if (state.isStreaming || state.isCompacting) return
+        if (state.isStreaming || state.isCompacting) {
+            restoreQueuedMessageAtHead(targetConversationId, state, item)
+            return
+        }
         val fileReferences = item.pendingFileReferences.map { it.reference }
         if (
             !AgentFileReferencePolicy.canSend(
@@ -1806,9 +1816,10 @@ internal class AgentAppState(
                 appContext.getString(R.string.state_ui_file_path_reference_requires_opening_the_termina_deca4c),
                 Toast.LENGTH_SHORT,
             ).show()
+            restoreQueuedMessageAtHead(targetConversationId, state, item)
             return
         }
-        dispatchMessageToConversation(
+        val accepted = dispatchMessageToConversation(
             conversationId = targetConversationId,
             state = state,
             prompt = item.content,
@@ -1817,6 +1828,7 @@ internal class AgentAppState(
             editBoundary = null,
             preserveCurrentDraft = true,
         )
+        if (!accepted) restoreQueuedMessageAtHead(targetConversationId, state, item)
     }
 
     private fun dispatchMessageToConversation(
@@ -1827,7 +1839,7 @@ internal class AgentAppState(
         pendingFileReferences: List<PendingFileReferenceUi>,
         editBoundary: AgentConversationRevisionReducer.Boundary?,
         preserveCurrentDraft: Boolean = false,
-    ) {
+    ): Boolean {
         val fileReferences = pendingFileReferences.map { it.reference }
         val runtimePrompt = AgentFileReferencePromptCodec.format(prompt, fileReferences)
         val runId = "run-${UUID.randomUUID()}"
@@ -1891,7 +1903,7 @@ internal class AgentAppState(
         if (selectedConversationId == conversationId) {
             conversationPaneState = conversationPaneState.copy(selectedConversationId = conversationId)
         }
-        launchConversationRun(
+        return launchConversationRun(
             conversationId = conversationId,
             runId = runId,
             prompt = runtimePrompt,
@@ -2117,8 +2129,8 @@ internal class AgentAppState(
         reasoningEffort: ReasoningEffort,
         operation: String = AgentRuntimeWire.OP_CHAT,
         rewriteTargetMessageId: String? = null,
-    ) {
-        if (conversationId in pendingConversationDeletes || !runStore.register(runId, conversationId)) return
+    ): Boolean {
+        if (conversationId in pendingConversationDeletes || !runStore.register(runId, conversationId)) return false
         // 发送即绑定：会话记住本轮实际使用的模型，回落到默认模型时也随之更新。
         val runModelId = state.effectiveModelId
         val runReasoningEffort = providers.enabledModel(runModelId)?.let { (provider, model) ->
@@ -2264,11 +2276,12 @@ internal class AgentAppState(
                     content = "",
                     error = appContext.getString(R.string.capability_background_failed),
                 ))
-                return
+                return true
             }
             preparationJob.invokeOnCompletion { AgentExecutionService.release(leaseId) }
         }
         preparationJob.start()
+        return true
     }
 
     private fun List<PendingImageUi>.toHistoryImages(): List<AgentModelClient.ModelImage> =

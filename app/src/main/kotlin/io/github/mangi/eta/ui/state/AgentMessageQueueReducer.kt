@@ -111,6 +111,18 @@ internal object AgentMessageQueueReducer {
         )
     }
 
+    /** 自动续发已弹出但发送入口暂不可用时，将消息放回队首并保留用户当前草稿。 */
+    fun restorePoppedAtHead(
+        state: AgentChatUiState,
+        item: QueuedMessageUi,
+    ): AgentChatUiState {
+        if (state.queuedMessages.any { it.id == item.id }) return state
+        val normalized = item.copy(immediateInterrupt = false)
+        return state.copy(
+            queuedMessages = listOf(normalized) + state.queuedMessages.map { it.copy(immediateInterrupt = false) },
+        )
+    }
+
     fun remove(
         state: AgentChatUiState,
         id: String,

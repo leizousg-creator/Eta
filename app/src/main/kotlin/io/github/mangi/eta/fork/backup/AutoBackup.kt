@@ -124,6 +124,8 @@ internal object AutoBackup {
                 app.contentResolver.openOutputStream(uri)?.use { output ->
                     EtaBackupRepository.export(app, output)
                 } ?: error("无法打开输出流")
+                // 必须先确认 MediaStore publish 成功才算备份完成；失败时清理 pending 残片并抛错，
+                // 让 last_at 保持旧值，下次启动重新触发，避免"看似已备份"的文件实际对用户不可见。
                 markReady(app, uri)
             } catch (failure: Throwable) {
                 runCatching { app.contentResolver.delete(uri, null, null) }
@@ -151,7 +153,8 @@ internal object AutoBackup {
 
     private fun markReady(app: Context, uri: Uri) {
         val values = ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }
-        runCatching { app.contentResolver.update(uri, values, null, null) }
+        val updated = app.contentResolver.update(uri, values, null, null)
+        check(updated > 0) { "MediaStore publish 失败（IS_PENDING 未清除）: $uri" }
     }
 
     /** 只保留最近 RETENTION 份；顺带清掉上次中断留下的 IS_PENDING 残片。 */
@@ -180,10 +183,12 @@ internal object AutoBackup {
         var removed = 0
         // 文件名带时间戳，按名字倒序就是最新在前。
         val sorted = rows.sortedByDescending { it.second }
-        sorted.forEachIndexed { index, (id, name, pending) ->
+        var publishedCount = 0
+        sorted.forEach { (id, name, pending) ->
+            // pending 可能是进程在写入途中被杀留下的半截文件，不得占用有效备份保留名额。
             val stale = pending == 1
-            if (stale || index >= RETENTION) {
-                if (runCatching { app.contentResolver.delete(contentUri(id), null, null) }.isSuccess) {
+            if (stale || publishedCount++ >= RETENTION) {
+                if (runCatching { app.contentResolver.delete(contentUri(id), null, null) }.getOrDefault(0) > 0) {
                     removed++
                     Log.i(TAG, "pruned ${if (stale) "stale " else ""}$name")
                 }
