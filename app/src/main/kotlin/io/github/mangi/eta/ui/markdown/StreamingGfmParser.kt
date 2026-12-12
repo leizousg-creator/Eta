@@ -45,6 +45,7 @@ internal class StreamingGfmParserSession(
                 originalSource = source,
                 links = links,
                 style = style,
+                isComplete = isComplete,
             ),
         )
     }

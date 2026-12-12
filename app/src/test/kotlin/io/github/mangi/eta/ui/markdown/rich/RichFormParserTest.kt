@@ -110,4 +110,42 @@ class RichFormParserTest {
     fun brokenJsonReturnsNull() {
         assertNull(RichFormParser.parse("{oops"))
     }
+
+    @Test
+    fun nonFiniteBoundsFallBackToDefaults() {
+        // JSON 大数溢出 Float.MAX_VALUE 后 toFloat 变 Infinity，必须回退默认，不把 Infinity 带进 UI
+        val spec = RichFormParser.parse("""
+            {"title":"t","controls":[{"id":"s","kind":"slider","min":1e300,"max":-1e300}]}
+        """.trimIndent())!!
+        val slider = spec.controls[0]
+        assertEquals(0f, slider.min)
+        assertEquals(100f, slider.max)
+    }
+
+    @Test
+    fun sliderDefaultsRespectBoundsAndCoercion() {
+        val spec = RichFormParser.parse("""
+            {"title":"t","controls":[
+              {"id":"a","kind":"slider","defaultValue":"150","min":0,"max":100},
+              {"id":"b","kind":"slider","defaultValue":"-5","min":0,"max":100},
+              {"id":"c","kind":"slider","min":0,"max":100},
+              {"id":"d","kind":"slider","defaultValue":"NaN","min":0,"max":100}
+            ]}
+        """.trimIndent())!!
+        val answers = RichFormAnswers.initial(spec)
+        assertEquals("100", answers["a"])
+        assertEquals("0", answers["b"])
+        assertEquals("0", answers["c"])
+        assertEquals("0", answers["d"])
+    }
+
+    @Test
+    fun emptyCheckboxSelectionCountsAsMissing() {
+        // "[]"（全取消勾选）不能被 isBlank 误判为已填
+        val spec = RichFormParser.parse("""
+            {"title":"t","controls":[{"id":"c","kind":"checkbox","required":true,"options":[{"value":"a","label":"A"}]}]}
+        """.trimIndent())!!
+        val answers = mapOf("c" to RichFormAnswers.encodeCheckbox(emptySet()))
+        assertEquals("「c」至少勾选一项", RichFormAnswers.validationError(spec, answers))
+    }
 }

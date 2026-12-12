@@ -116,6 +116,25 @@ class StreamingGfmParserTest {
     }
 
     @Test
+    fun richFenceWaitsUntilStreamCompletionBeforeBuildingInteractiveBlock() {
+        val parser = StreamingGfmParserSession()
+        val source = "```mermaid\ngraph TD\n  A --> B"
+        val streaming = parser.parse(source, isComplete = false)
+        assertTrue(streaming.document.blocks.single() is MarkdownCode)
+
+        val completeSource = "$source\n```"
+        val complete = parser.parse(completeSource, isComplete = true)
+        assertTrue(complete.document.blocks.single() is MarkdownDiagram)
+    }
+
+    @Test
+    fun completeRichFormFenceParsesAsFormBlock() {
+        val source = "```form\n{\"title\":\"T\",\"controls\":[{\"id\":\"x\",\"kind\":\"text\"}]}\n```"
+        val snapshot = StreamingGfmParserSession().parse(source, isComplete = true)
+        assertTrue(snapshot.document.blocks.single() is io.github.mangi.eta.ui.markdown.MarkdownFormBlock)
+    }
+
+    @Test
     fun completionParsesExactOriginalSourceWithoutVirtualCharacters() {
         val source = "未闭合 **标记"
         val snapshot = StreamingGfmParserSession().parse(

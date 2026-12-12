@@ -22,6 +22,7 @@ internal class MarkdownDocumentBuilder(
     private var cache = emptyMap<Int, CachedBlock>()
     private var cacheStyle: MarkdownInlineStyle? = null
     private var cacheLinks: LinkMap? = null
+    private var cacheIsComplete: Boolean? = null
 
     fun build(
         root: ASTNode,
@@ -29,11 +30,13 @@ internal class MarkdownDocumentBuilder(
         originalSource: String = renderedSource,
         links: LinkMap?,
         style: MarkdownInlineStyle,
+        isComplete: Boolean = true,
     ): MarkdownDocument {
-        if (style != cacheStyle || links !== cacheLinks) {
+        if (style != cacheStyle || links !== cacheLinks || isComplete != cacheIsComplete) {
             cache = emptyMap()
             cacheStyle = style
             cacheLinks = links
+            cacheIsComplete = isComplete
         }
         val converter = BlockConverter(
             source = renderedSource,
@@ -41,6 +44,7 @@ internal class MarkdownDocumentBuilder(
             links = links,
             style = style,
             mathCache = mathCache,
+            isComplete = isComplete,
         )
         val nextCache = HashMap<Int, CachedBlock>()
         val blocks = root.children.mapNotNull { node ->
@@ -66,12 +70,18 @@ internal class MarkdownDocumentBuilder(
     )
 }
 
+private val RICH_FENCE_LANGUAGES = setOf(
+    "mermaid", "chart", "doc", "eta-doc", "document", "form", "eta-ui", "eta-form",
+    "image", "gallery", "images", "task", "eta-task", "eta-status",
+)
+
 private class BlockConverter(
     private val source: String,
     private val originalSource: String,
     private val links: LinkMap?,
     private val style: MarkdownInlineStyle,
     private val mathCache: MarkdownMathLayoutCache,
+    private val isComplete: Boolean,
 ) {
     fun convert(node: ASTNode): MarkdownBlock? = when (node.type) {
         MarkdownTokenTypes.EOL,
@@ -155,6 +165,10 @@ private class BlockConverter(
         if (body.endsWith('\n')) body.setLength(body.length - 1)
         val bodyText = body.toString()
         val normalized = language.orEmpty().lowercase()
+        // 富交互围栏依赖完整 JSON/DSL；流式 EOF 只是投影补闭合，不应提前启动 WebView/解码。
+        if (!isComplete && normalized in RICH_FENCE_LANGUAGES) {
+            return MarkdownCode(node.startOffset, language, AnnotatedString(bodyText))
+        }
         // ```mermaid 交给离线引擎画图，不再当普通代码块展示。
         if (normalized == "mermaid") {
             return MarkdownDiagram(node.startOffset, bodyText, AnnotatedString(bodyText))

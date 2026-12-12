@@ -73,13 +73,14 @@ internal class FormSubmissionRepository {
     fun answersJson(key: String): String? = records[key]?.answersJson
 
     fun saveAnswers(key: String, answersJson: String) {
-        val old = records[key]
-        records[key] = Record(answersJson = answersJson, submitted = old?.submitted == true)
+        records.compute(key) { _, old ->
+            if (old?.submitted == true) old else Record(answersJson = answersJson, submitted = false)
+        }
     }
 
     /** 只有提交显式受理后才调用；同时锁定最终答案快照。 */
     fun markSubmitted(key: String, answersJson: String) {
-        records[key] = Record(answersJson = answersJson, submitted = true)
+        records.compute(key) { _, _ -> Record(answersJson = answersJson, submitted = true) }
     }
 }
 
@@ -94,23 +95,36 @@ internal object FormSubmissionKeys {
         specFingerprint: String,
     ): String? {
         if (conversationId.isNullOrBlank() || messageId.isNullOrBlank() || specFingerprint.isBlank()) return null
-        val blockPart = blockId?.takeIf { it.isNotBlank() } ?: "off:$blockOffset"
-        return "form|conv=$conversationId|msg=$messageId|blk=$blockPart|fp=$specFingerprint"
+        val blockPart = blockId?.takeIf { it.isNotBlank() }?.let { "id:${encodePart(it)}" } ?: "off:$blockOffset"
+        return "form|conv=${encodePart(conversationId)}|msg=${encodePart(messageId)}|blk=$blockPart|fp=${encodePart(specFingerprint)}"
     }
 
+    private fun encodePart(value: String): String = "${value.length}:$value"
+
+    // 结构化数组保留字段边界：选项值含 , = | 等字符时也不会拼出相同指纹。
     fun fingerprint(spec: InteractiveUiSpec): String = DocumentDraftKeys.fingerprint(
-        spec.title + "|" + spec.controls.joinToString(";") { c ->
-            listOf(
-                c.id,
-                c.kind.name,
-                c.required.toString(),
-                c.options.joinToString(",") { it.value + "=" + it.label },
-                c.defaultValue.orEmpty(),
-                c.defaultValues.joinToString(","),
-                c.min.toString(),
-                c.max.toString(),
-            ).joinToString("|")
-        }
+        org.json.JSONArray().apply {
+            put(spec.id ?: JSONObject.NULL)
+            put(spec.title)
+            put(spec.description ?: JSONObject.NULL)
+            put(spec.submitLabel ?: JSONObject.NULL)
+            put(org.json.JSONArray().apply {
+                spec.controls.forEach { c ->
+                    put(org.json.JSONArray().apply {
+                        put(c.id); put(c.kind.name); put(c.label)
+                        put(c.description ?: JSONObject.NULL)
+                        put(c.required); put(c.multiline)
+                        put(org.json.JSONArray().apply {
+                            c.options.forEach { put(org.json.JSONArray(listOf(it.value, it.label))) }
+                        })
+                        put(c.defaultValue ?: JSONObject.NULL)
+                        put(org.json.JSONArray(c.defaultValues))
+                        put(c.placeholder ?: JSONObject.NULL); put(c.unit ?: JSONObject.NULL)
+                        put(c.min.toString()); put(c.max.toString())
+                    })
+                }
+            })
+        }.toString()
     )
 }
 

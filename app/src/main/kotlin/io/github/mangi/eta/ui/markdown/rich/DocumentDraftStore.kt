@@ -30,8 +30,28 @@ internal object DocumentDraftKeys {
     /**
      * 稳定键字符串。必须有会话 id、消息 id 与非空指纹才生成；
      * 任一缺失（尤其无会话时）返回 null，由调用方退回临时模式，绝不假扮会话作用域。
+     *
+     * 各段经过转义且块身份带前缀（id:/off:），保证不同输入不会拼出同一个键：
+     * - blockId="off:7" 与"无 blockId 且 offset=7"不再是同一个键；
+     * - conv/msg 中出现分隔符 `|` 或 `\` 不会与其他段拼接碰撞。
      */
     fun stableKey(
+        conversationId: String?,
+        messageId: String?,
+        blockId: String?,
+        blockOffset: Int,
+        originalFingerprint: String,
+    ): String? {
+        if (conversationId.isNullOrBlank() || messageId.isNullOrBlank() || originalFingerprint.isBlank()) return null
+        val blockPart = blockPart(blockId, blockOffset)
+        return "chat|conv=${escape(conversationId)}|msg=${escape(messageId)}|blk=$blockPart|fp=$originalFingerprint"
+    }
+
+    /**
+     * 历史格式的键（v1 转义前）。旧版本保存的草稿文件以该键的哈希命名；
+     * 恢复/清理时作为回退键传入 [DocumentDraftStore.load]/[DocumentDraftStore.clear]，保证旧稿仍可读回与删除。
+     */
+    fun legacyKey(
         conversationId: String?,
         messageId: String?,
         blockId: String?,
@@ -42,6 +62,13 @@ internal object DocumentDraftKeys {
         val blockPart = blockId?.takeIf { it.isNotBlank() } ?: "off:$blockOffset"
         return "chat|conv=$conversationId|msg=$messageId|blk=$blockPart|fp=$originalFingerprint"
     }
+
+    private fun blockPart(blockId: String?, blockOffset: Int): String =
+        blockId?.takeIf { it.isNotBlank() }?.let { "id:${escape(it)}" } ?: "off:$blockOffset"
+
+    /** 转义字段内分隔符：`\` 与 `|`，防止字段值伪造出其他段的边界。 */
+    private fun escape(value: String): String =
+        value.replace("\\", "\\\\").replace("|", "\\|")
 
     /** 文件名取键的 SHA-256 十六进制，避免任意键字符进入路径。 */
     fun fileNameFor(stableKey: String): String = sha256Hex(stableKey) + ".json"
@@ -125,8 +152,19 @@ internal class DocumentDraftStore(val dir: File) {
 
     /**
      * 读取草稿；文件缺失、超字节上限、损坏、版本不识别或指纹不匹配时返回 null（视为无草稿）。
+     *
+     * 提供 legacyKey 时先读当前键，未命中再回退读历史键（旧版本写入的草稿仍可恢复）。
      */
-    fun load(stableKey: String, currentOriginalContent: String): DocumentDraftRecord? {
+    fun load(stableKey: String, legacyKey: String?, currentOriginalContent: String): DocumentDraftRecord? {
+        loadOne(stableKey, currentOriginalContent)?.let { return it }
+        if (legacyKey != null && legacyKey != stableKey) return loadOne(legacyKey, currentOriginalContent)
+        return null
+    }
+
+    fun load(stableKey: String, currentOriginalContent: String): DocumentDraftRecord? =
+        load(stableKey, null, currentOriginalContent)
+
+    private fun loadOne(stableKey: String, currentOriginalContent: String): DocumentDraftRecord? {
         val file = fileFor(stableKey)
         if (!file.isFile) return null
         // readText 前先做字节上限检查，拒绝无界读。
@@ -140,8 +178,17 @@ internal class DocumentDraftStore(val dir: File) {
     /**
      * 恢复原文：删除草稿文件。删除失败或路径处于异常状态（存在但不是普通文件）时抛异常，
      * 旧草稿保留，调用方不得提前更新 UI。
+     *
+     * 提供 legacyKey 时当前键与历史键都已删除（各自幂等）才算成功，
+     * 避免旧键草稿删除失败后仍被新键路径判为无草稿而误更新 UI。
      */
-    fun clear(stableKey: String) {
+    fun clear(stableKey: String, legacyKey: String? = null) {
+        // 先清历史副本，再删当前版本；历史路径异常时不能先丢掉当前的有效草稿。
+        if (legacyKey != null && legacyKey != stableKey) clearOne(legacyKey)
+        clearOne(stableKey)
+    }
+
+    private fun clearOne(stableKey: String) {
         val file = fileFor(stableKey)
         val lock = lockFor(file.name)
         synchronized(lock) {

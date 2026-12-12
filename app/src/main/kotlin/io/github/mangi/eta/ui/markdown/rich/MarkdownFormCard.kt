@@ -55,6 +55,12 @@ internal fun MarkdownFormCard(
     val host = LocalRichFormSubmitHost.current
     val identity = LocalChatMessageIdentity.current
     val cardShape = RoundedCornerShape(14.dp)
+    // 会话身份一致性：卡片渲染时绑定的会话必须与宿主当前会话一致，
+    // 否则（切会话瞬间/身份失效）按无宿主处理，禁止提交，避免答案串到错误会话。
+    val hostMatchesIdentity = host != null &&
+        identity != null &&
+        !identity.conversationId.isNullOrBlank() &&
+        identity.conversationId == host.conversationId
 
     // 稳定键：会话 + 消息 + 块(id/offset) + 表单指纹；无身份（非聊天预览）退回临时模式，仅内存。
     val stableKey = remember(spec, identity, blockOffset) {
@@ -86,12 +92,18 @@ internal fun MarkdownFormCard(
         repository?.saveAnswers(key, RichFormAnswers.encode(answers.toMap()))
     }
 
-    val missingRequired = spec.controls.any { it.required && answers[it.id].orEmpty().isBlank() }
+    val missingRequired = spec.controls.any {
+        it.required && when (it.kind) {
+            UiControlKind.Checkbox -> RichFormAnswers.checkboxValues(answers[it.id]).isEmpty()
+            else -> answers[it.id].orEmpty().isBlank()
+        }
+    }
     val validationError = remember(answers.toMap(), spec) { RichFormAnswers.validationError(spec, answers.toMap()) }
     val summary = remember(answers.toMap(), spec) { RichFormParser.formatSubmission(spec, answers.toMap()) }
 
     // 提交禁用条件：已提交（去重）、提交中、校验失败、无宿主，或会话当前被锁定。
-    val submitDisabled = submitted || submitting || submissionLocked || host == null || validationError != null
+    val submitDisabled =
+        submitted || submitting || submissionLocked || host == null || !hostMatchesIdentity || validationError != null
 
     Column(
         modifier = modifier
@@ -130,7 +142,7 @@ internal fun MarkdownFormCard(
                 error != null -> error!!
                 validationError != null -> validationError!!
                 missingRequired -> "还有必填项没填"
-                host == null -> "当前不在聊天会话中，无法提交"
+                host == null || !hostMatchesIdentity -> "当前不在聊天会话中，无法提交"
                 else -> null
             }
             if (hintText != null) {
@@ -340,7 +352,9 @@ private fun SliderControl(
 ) {
     val min = control.min
     val max = control.max.takeIf { it > min } ?: (min + 100f)
-    val current = answers[control.id]?.toFloatOrNull()?.coerceIn(min, max) ?: min
+    val current = answers[control.id]?.toFloatOrNull()
+        ?.takeIf { it.isFinite() }
+        ?.coerceIn(min, max) ?: min
     var widthPx by remember { mutableStateOf(1f) }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {

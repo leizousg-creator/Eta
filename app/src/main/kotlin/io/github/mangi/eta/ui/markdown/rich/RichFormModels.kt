@@ -88,8 +88,8 @@ internal object RichFormParser {
                 multiline = item.optBoolean("multiline", false),
                 defaultValue = item.optString("defaultValue").trim().takeIf { it.isNotEmpty() },
                 defaultValues = item.optJSONArray("defaultValues").toStringList(),
-                min = item.optDouble("min", 0.0).toFloat(),
-                max = item.optDouble("max", 100.0).toFloat(),
+                min = item.optDouble("min", 0.0).toFloat().takeIf { it.isFinite() } ?: 0f,
+                max = item.optDouble("max", 100.0).toFloat().takeIf { it.isFinite() } ?: 100f,
                 unit = item.optString("unit").trim().takeIf { it.isNotEmpty() },
             )
         }

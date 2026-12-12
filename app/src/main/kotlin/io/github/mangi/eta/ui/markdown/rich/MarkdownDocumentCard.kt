@@ -75,8 +75,18 @@ internal fun MarkdownDocumentCard(
     val identity = LocalChatMessageIdentity.current
 
     // 有持久化身份时才生成稳定键；无身份（含无会话）一律临时模式。
+    // legacyKey 是键转义加固前的历史键，旧版草稿文件以它命名；恢复/清理时回退读，保证旧稿兼容。
     val stableKey = remember(spec, identity, blockOffset) {
         DocumentDraftKeys.stableKey(
+            conversationId = identity?.conversationId,
+            messageId = identity?.messageId,
+            blockId = spec.id,
+            blockOffset = blockOffset,
+            originalFingerprint = DocumentDraftKeys.fingerprint(spec.content),
+        )
+    }
+    val legacyKey = remember(spec, identity, blockOffset) {
+        DocumentDraftKeys.legacyKey(
             conversationId = identity?.conversationId,
             messageId = identity?.messageId,
             blockId = spec.id,
@@ -110,7 +120,7 @@ internal fun MarkdownDocumentCard(
             return@LaunchedEffect
         }
         val record = withContext(Dispatchers.IO) {
-            runCatching { store.load(key, spec.content) }.getOrNull()
+            runCatching { store.load(key, legacyKey, spec.content) }.getOrNull()
         }
         if (record != null && !editing) content = record.revisedContent
         restored = true
@@ -178,8 +188,11 @@ internal fun MarkdownDocumentCard(
                 style = style,
                 enabled = !busy,
                 onClick = {
-                    copyToClipboard(context, content)
-                    copied = true
+                    if (copyToClipboard(context, content)) {
+                        copied = true
+                    } else {
+                        cardError = "复制失败，请重试"
+                    }
                 },
             )
             ActionChip(text = "编辑", style = style, enabled = !busy, onClick = {
@@ -190,7 +203,11 @@ internal fun MarkdownDocumentCard(
                 text = "导出 Markdown",
                 style = style,
                 enabled = !busy,
-                onClick = { exportMarkdown(context, spec.title, content) },
+                onClick = {
+                    if (!exportMarkdown(context, spec.title, content)) {
+                        cardError = "导出失败，请重试"
+                    }
+                },
             )
             if (edited) {
                 ActionChip(
@@ -209,7 +226,7 @@ internal fun MarkdownDocumentCard(
                         clearing = true
                         scope.launch {
                             val result = withContext(Dispatchers.IO) {
-                                runCatching { store.clear(key) }
+                                runCatching { store.clear(key, legacyKey) }
                             }
                             clearing = false
                             result.fold(
@@ -254,7 +271,7 @@ internal fun MarkdownDocumentCard(
                     saving = true
                     scope.launch {
                         val result = withContext(Dispatchers.IO) {
-                            runCatching { store.clear(key) }
+                            runCatching { store.clear(key, legacyKey) }
                         }
                         saving = false
                         result.fold(
@@ -431,15 +448,16 @@ private fun kindLabel(kind: DocumentKind): String = when (kind) {
     DocumentKind.Generic -> "文档"
 }
 
-private fun copyToClipboard(context: Context, text: String) {
+private fun copyToClipboard(context: Context, text: String): Boolean =
     runCatching {
         val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-        manager?.setPrimaryClip(ClipData.newPlainText("document", text))
-    }
-}
+            ?: return@runCatching false
+        manager.setPrimaryClip(ClipData.newPlainText("document", text))
+        true
+    }.getOrDefault(false)
 
-/** 写到 cache 再用 FileProvider 分享，用户可存到任意位置，不依赖存储权限。 */
-private fun exportMarkdown(context: Context, title: String, content: String) {
+/** 写到 cache 再用 FileProvider 分享，用户可存到任意位置，不依赖存储权限。失败返回 false 供 UI 提示。 */
+private fun exportMarkdown(context: Context, title: String, content: String): Boolean =
     runCatching {
         val safeName = title.replace(Regex("[\\\\/:*?\"<>|]"), "_").take(40).ifBlank { "document" }
         val dir = File(context.cacheDir, "exports").apply { mkdirs() }
@@ -453,5 +471,5 @@ private fun exportMarkdown(context: Context, title: String, content: String) {
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         context.startActivity(Intent.createChooser(intent, "导出 Markdown").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-    }
-}
+        true
+    }.getOrDefault(false)

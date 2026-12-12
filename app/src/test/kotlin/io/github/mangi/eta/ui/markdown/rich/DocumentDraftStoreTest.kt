@@ -42,6 +42,44 @@ class DocumentDraftStoreTest {
     }
 
     @Test
+    fun stableKeySeparatesBlockIdOffPrefixFromOffsetFallback() {
+        // 修复前：blockId 恰为 "off:7" 时与无 blockId 且 offset=7 的键相同，草稿会串文档。
+        assertNotEquals(key(blk = "off:7"), key(blk = null, off = 7))
+    }
+
+    @Test
+    fun stableKeyEscapesFieldSeparators() {
+        // 修复前：conv/msg 中出现 "|" 可伪造其他段的边界，把不同身份拼成同一个键。
+        // conv="a|msg=b|blk" 与 conv="a"、msg="b|blk"（伪造前）等价；转义后必须不同。
+        val k1 = key(conv = "a|msg=b|blk", msg = "m")
+        val k2 = key(conv = "a", msg = "b|blk=m")
+        assertNotEquals(k1, k2)
+        // 反斜杠同样转义，"a\|msg=b" 与 "a\" + "msg=b" 不碰撞。
+        assertNotEquals(key(conv = "a\\|msg=b", msg = "m"), key(conv = "a\\", msg = "b"))
+    }
+
+    @Test
+    fun legacyKeyMatchesPreEscapeFormat() {
+        // 历史键：无转义、blockId 无 "id:" 前缀；相同输入下与现格式键不同。
+        val legacy = DocumentDraftKeys.legacyKey("c1", "m1", "doc-1", 7, "fp")
+        assertEquals("chat|conv=c1|msg=m1|blk=doc-1|fp=fp", legacy)
+        assertNotEquals(legacy, DocumentDraftKeys.stableKey("c1", "m1", "doc-1", 7, "fp"))
+        // 无身份时与 stableKey 一致返回 null。
+        assertNull(DocumentDraftKeys.legacyKey(null, "m1", "doc-1", 0, "fp"))
+    }
+
+    @Test
+    fun legacyKeyDoesNotCollideAfterEscapeForSeparatorInput() {
+        // 含分隔符的身份：新旧键不同，且旧键仅在回退时使用，新写入总是用新键。
+        val conv = "a|msg=b"
+        val legacy = DocumentDraftKeys.legacyKey(conv, "m", "doc-1", 7, "fp")
+        val current = DocumentDraftKeys.stableKey(conv, "m", "doc-1", 7, "fp")
+        assertNotNull(legacy)
+        assertNotNull(current)
+        assertNotEquals(legacy, current)
+    }
+
+    @Test
     fun stableKeyRequiresFullIdentityIncludingConversation() {
         // 无会话时绝不假扮会话作用域：直接 null，调用方退回临时模式。
         assertNull(DocumentDraftKeys.stableKey(null, null, "doc-1", 0, "fp"))
@@ -57,7 +95,7 @@ class DocumentDraftStoreTest {
         val byId = key(blk = "doc-1")
         val byOff = key(blk = null)
         assertTrue(byOff.contains("blk=off:7"))
-        assertTrue(byId.contains("blk=doc-1"))
+        assertTrue(byId.contains("blk=id:doc-1"))
         val fp = DocumentDraftKeys.fingerprint("abc")
         assertEquals(64, fp.length)
         assertTrue(fp.all { it in '0'..'9' || it in 'a'..'f' })
@@ -78,7 +116,7 @@ class DocumentDraftStoreTest {
         val store = newStore()
         val k = key()
         store.save(k, "原文", "修订后的内容")
-        val record = store.load(k, "原文")
+        val record = store.load(k, null, "原文")
         assertNotNull(record)
         assertEquals("修订后的内容", record!!.revisedContent)
         assertEquals(DocumentDraftKeys.fingerprint("原文"), record.originalFingerprint)
@@ -90,7 +128,7 @@ class DocumentDraftStoreTest {
         val base = tmp.newFolder("lazy")
         val store = DocumentDraftStore(File(base, "document_drafts"))
         store.save(key(), "原文", "修订")
-        assertEquals("修订", store.load(key(), "原文")!!.revisedContent)
+        assertEquals("修订", store.load(key(), null, "原文")!!.revisedContent)
     }
 
     @Test
@@ -109,7 +147,7 @@ class DocumentDraftStoreTest {
         val k = key()
         store.save(k, "原文", "修订")
         // 消息重新生成后原文变了：旧草稿不生效。
-        assertNull(store.load(k, "重新生成的原文"))
+        assertNull(store.load(k, null, "重新生成的原文"))
     }
 
     @Test
@@ -117,10 +155,76 @@ class DocumentDraftStoreTest {
         val store = newStore()
         val k = key()
         store.save(k, "原文", "修订")
-        store.clear(k)
-        assertNull(store.load(k, "原文"))
+        store.clear(k, null)
+        assertNull(store.load(k, null, "原文"))
         // 重复 clear 幂等
-        store.clear(k)
+        store.clear(k, null)
+    }
+
+    @Test
+    fun loadFallsBackToLegacyKeyForOldDrafts() {
+        val store = newStore()
+        val current = key()
+        val legacy = requireNotNull(DocumentDraftKeys.legacyKey("c1", "m1", "doc-1", 7, DocumentDraftKeys.fingerprint("原文")))
+        // 旧版本以 legacyKey 命名写入草稿。
+        store.save(legacy, "原文", "旧版修订")
+        // 新键下未命中 → 回退读 legacy，仍能恢复旧稿。
+        val record = store.load(current, legacy, "原文")
+        assertNotNull(record)
+        assertEquals("旧版修订", record!!.revisedContent)
+    }
+
+    @Test
+    fun loadPrefersCurrentKeyOverLegacy() {
+        val store = newStore()
+        val current = key()
+        val legacy = requireNotNull(DocumentDraftKeys.legacyKey("c1", "m1", "doc-1", 7, DocumentDraftKeys.fingerprint("原文")))
+        store.save(legacy, "原文", "旧版修订")
+        store.save(current, "原文", "新版修订")
+        val record = store.load(current, legacy, "原文")
+        assertNotNull(record)
+        assertEquals("新版修订", record!!.revisedContent)
+    }
+
+    @Test
+    fun legacyFallbackStillRespectsFingerprint() {
+        val store = newStore()
+        val current = key()
+        val legacy = requireNotNull(DocumentDraftKeys.legacyKey("c1", "m1", "doc-1", 7, DocumentDraftKeys.fingerprint("旧原文")))
+        store.save(legacy, "旧原文", "旧版修订")
+        // 原文已重新生成，指纹不匹配，回退读也不生效。
+        assertNull(store.load(current, legacy, "新原文"))
+    }
+
+    @Test
+    fun clearRemovesBothCurrentAndLegacyDrafts() {
+        val store = newStore()
+        val current = key()
+        val legacy = requireNotNull(DocumentDraftKeys.legacyKey("c1", "m1", "doc-1", 7, DocumentDraftKeys.fingerprint("原文")))
+        store.save(legacy, "原文", "旧版修订")
+        store.save(current, "原文", "新版修订")
+        store.clear(current, legacy)
+        assertNull(store.load(current, legacy, "原文"))
+        assertTrue(File(store.dir, DocumentDraftKeys.fileNameFor(legacy)).exists().not())
+    }
+
+    @Test
+    fun legacyClearFailureKeepsDraftAndThrows() {
+        val store = newStore()
+        val current = key()
+        val legacy = requireNotNull(DocumentDraftKeys.legacyKey("c1", "m1", "doc-1", 7, DocumentDraftKeys.fingerprint("原文")))
+        store.save(current, "原文", "新版修订")
+        // legacy 文件变成不可删除的目录占位。
+        val legacyFile = File(store.dir, DocumentDraftKeys.fileNameFor(legacy))
+        assertTrue(legacyFile.mkdirs())
+        try {
+            store.clear(current, legacy)
+            fail("legacy 删除失败必须抛 DraftStorageException")
+        } catch (_: DraftStorageException) {
+            // 预期
+        }
+        assertTrue(legacyFile.exists())
+        assertEquals("新版修订", store.load(current, "原文")!!.revisedContent)
     }
 
     // ── 失败路径：失败必须保留旧稿 ──────────────────────────
@@ -156,7 +260,7 @@ class DocumentDraftStoreTest {
         val k = key()
         store.save(k, "原文", "旧稿内容")
         val target = File(store.dir, DocumentDraftKeys.fileNameFor(k))
-        assertEquals("旧稿内容", store.load(k, "原文")!!.revisedContent)
+        assertEquals("旧稿内容", store.load(k, null, "原文")!!.revisedContent)
         // 让 move 失败：把 target 换成目录占位
         assertTrue(target.delete())
         assertTrue(target.mkdirs())
@@ -181,7 +285,7 @@ class DocumentDraftStoreTest {
         assertTrue(file.mkdirs())
         File(file, "keep").writeText("x")
         try {
-            store.clear(k)
+            store.clear(k, null)
             fail("删除失败必须抛 DraftStorageException")
         } catch (_: DraftStorageException) {
             // 预期：旧稿（目录占位）保留，调用方不得更新 UI
@@ -198,7 +302,7 @@ class DocumentDraftStoreTest {
         store.save(k, "原文", "修订")
         val file = File(store.dir, DocumentDraftKeys.fileNameFor(k))
         file.writeText("{ not json !!!")
-        assertNull(store.load(k, "原文"))
+        assertNull(store.load(k, null, "原文"))
     }
 
     @Test
@@ -210,7 +314,7 @@ class DocumentDraftStoreTest {
             """{"version":99,"originalFingerprint":"${DocumentDraftKeys.fingerprint("原文")}",""" +
                 """"revised":"未来版本","updatedAt":1}""",
         )
-        assertNull(store.load(k, "原文"))
+        assertNull(store.load(k, null, "原文"))
     }
 
     @Test
@@ -224,7 +328,7 @@ class DocumentDraftStoreTest {
             repeat((store.maxFileBytes / chunk.size + 1).toInt()) { out.write(chunk) }
         }
         assertTrue(file.length() > store.maxFileBytes)
-        assertNull(store.load(k, "原文"))
+        assertNull(store.load(k, null, "原文"))
     }
 
     @Test
@@ -279,7 +383,7 @@ class DocumentDraftStoreTest {
         threads.forEach { it.start() }
         threads.forEach { it.join() }
         // 无论哪个版本胜出，读回必须是完整记录且指纹匹配，不能是损坏 JSON。
-        val record = store.load(k, "原文")
+        val record = store.load(k, null, "原文")
         assertNotNull("并发保存后必须仍能读回有效草稿", record)
         assertTrue(record!!.revisedContent.startsWith("并发修订-"))
     }

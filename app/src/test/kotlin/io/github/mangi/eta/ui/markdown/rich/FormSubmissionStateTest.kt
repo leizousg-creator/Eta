@@ -165,6 +165,61 @@ class FormSubmissionStateTest {
         )))
     }
 
+    @Test
+    fun fingerprintIncludesAllSpecFields() {
+        val base = """{"title":"t","controls":[{"id":"r","kind":"radio","options":[{"value":"a","label":"A"}]}]}"""
+        // label 差异必须改变指纹（否则结构不同的表单撞键、滚回串答案）
+        val diffLabel = """{"title":"t","controls":[{"id":"r","kind":"radio","label":"L","options":[{"value":"a","label":"A"}]}]}"""
+        val diffMultiline = """{"title":"t","controls":[{"id":"t","kind":"text","multiline":true}]}"""
+        val diffMultiline2 = """{"title":"t","controls":[{"id":"t","kind":"text","multiline":false}]}"""
+        val diffUnit = """{"title":"t","controls":[{"id":"s","kind":"slider","unit":"%","min":0,"max":100}]}"""
+        val diffUnit2 = """{"title":"t","controls":[{"id":"s","kind":"slider","unit":"px","min":0,"max":100}]}"""
+        val diffPlaceholder = """{"title":"t","controls":[{"id":"t","kind":"text","placeholder":"p1"}]}"""
+        val diffPlaceholder2 = """{"title":"t","controls":[{"id":"t","kind":"text","placeholder":"p2"}]}"""
+        val fp = FormSubmissionKeys::fingerprint
+        assertNotEquals(fp(spec(base)), fp(spec(diffLabel)))
+        assertNotEquals(fp(spec(diffMultiline)), fp(spec(diffMultiline2)))
+        assertNotEquals(fp(spec(diffUnit)), fp(spec(diffUnit2)))
+        assertNotEquals(fp(spec(diffPlaceholder)), fp(spec(diffPlaceholder2)))
+    }
+
+    @Test
+    fun concurrentSaveAndMarkSubmittedPreservesLock() {
+        val repo = FormSubmissionRepository()
+        val key = "k"
+        val threads = (1..8).map { i ->
+            Thread {
+                repeat(200) {
+                    if (i % 2 == 0) repo.saveAnswers(key, """{"t":"$i"}""")
+                    else repo.markSubmitted(key, """{"t":"$i"}""")
+                }
+            }
+        }
+        threads.forEach { it.start() }
+        threads.forEach { it.join() }
+        // 最后一次 markSubmitted 或 saveAnswers 后 submitted 标志不能被读改写竞态回退为 false 的旧值覆盖后丢失：
+        // compute 保证串行合并，最终状态必为二者之一的合法结果
+        val record = repo.record(key)
+        requireNotNull(record)
+        assertTrue(record.answersJson!!.startsWith("{\"t\":\""))
+        assertTrue("Concurrent answer updates must never erase an accepted submission lock", record.submitted)
+    }
+
+    @Test
+    fun nonFiniteSliderBoundsAreRejectedAtValidation() {
+        val spec = spec("""{"title":"t","controls":[{"id":"s","kind":"slider","required":true,"min":0,"max":100}]}""")
+        assertEquals("「s」的数值无效，请重新调整", RichFormAnswers.validationError(spec, mapOf("s" to "NaN")))
+        assertEquals("「s」的数值无效，请重新调整", RichFormAnswers.validationError(spec, mapOf("s" to "Infinity")))
+        assertEquals("「s」的数值无效，请重新调整", RichFormAnswers.validationError(spec, mapOf("s" to "-Infinity")))
+        assertEquals("「s」的数值无效，请重新调整", RichFormAnswers.validationError(spec, mapOf("s" to "abc")))
+        assertNull(RichFormAnswers.validationError(spec, mapOf("s" to "50")))
+        // 边界值合法
+        assertNull(RichFormAnswers.validationError(spec, mapOf("s" to "0")))
+        assertNull(RichFormAnswers.validationError(spec, mapOf("s" to "100")))
+        assertEquals("「s」的数值无效，请重新调整", RichFormAnswers.validationError(spec, mapOf("s" to "-1")))
+        assertEquals("「s」的数值无效，请重新调整", RichFormAnswers.validationError(spec, mapOf("s" to "101")))
+    }
+
     // ---- checkbox JSON 编码 ----
 
     @Test
@@ -183,4 +238,28 @@ class FormSubmissionStateTest {
         assertEquals(emptyMap<String, String>(), RichFormAnswers.decode(null))
         assertEquals(emptyMap<String, String>(), RichFormAnswers.decode("{bad json"))
     }
+    @Test
+    fun stableKeysAndFingerprintsPreserveFieldBoundaries() {
+        assertNotEquals(
+            FormSubmissionKeys.stableKey("c", "m", "off:7", 7, "fp"),
+            FormSubmissionKeys.stableKey("c", "m", null, 7, "fp"),
+        )
+        assertNotEquals(
+            FormSubmissionKeys.stableKey("a|msg=b", "c", null, 7, "fp"),
+            FormSubmissionKeys.stableKey("a", "b|msg=c", null, 7, "fp"),
+        )
+        val one = spec("""{"controls":[{"id":"r","kind":"radio","options":[{"value":"a=b","label":"c"}]}]}""")
+        val two = spec("""{"controls":[{"id":"r","kind":"radio","options":[{"value":"a","label":"b=c"}]}]}""")
+        assertNotEquals(FormSubmissionKeys.fingerprint(one), FormSubmissionKeys.fingerprint(two))
+    }
+
+    @Test
+    fun acceptedAnswerSnapshotCannotBeOverwrittenByLateDraftSave() {
+        val repo = FormSubmissionRepository()
+        repo.markSubmitted("key", "accepted")
+        repo.saveAnswers("key", "late draft")
+        assertEquals("accepted", repo.answersJson("key"))
+        assertTrue(repo.record("key")!!.submitted)
+    }
+
 }
