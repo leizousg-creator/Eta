@@ -209,15 +209,20 @@ private fun AxisChart(spec: ChartSpec, style: MarkdownStyle, modifier: Modifier)
             ChartSpec.Kind.BAR -> {
                 val groupWidth = plotWidth / points.coerceAtLeast(1)
                 val barWidth = (groupWidth * 0.6f / spec.series.size.coerceAtLeast(1)).coerceAtLeast(2f)
+                val zeroY = yFor(0f)
                 spec.series.forEachIndexed { seriesIndex, series ->
                     series.values.forEachIndexed { index, value ->
                         val x = leftPad + groupWidth * index + groupWidth * 0.2f + barWidth * seriesIndex
-                        val y = yFor(value)
-                        drawRect(
-                            color = ChartPalette[seriesIndex % ChartPalette.size],
-                            topLeft = Offset(x, y),
-                            size = Size(barWidth, (size.height - bottomPad - y).coerceAtLeast(0f)),
-                        )
+                        val valueY = yFor(value)
+                        val top = minOf(valueY, zeroY)
+                        val height = kotlin.math.abs(valueY - zeroY)
+                        if (height > 0f) {
+                            drawRect(
+                                color = ChartPalette[seriesIndex % ChartPalette.size],
+                                topLeft = Offset(x, top),
+                                size = Size(barWidth, height),
+                            )
+                        }
                     }
                 }
             }
@@ -256,9 +261,10 @@ private fun AxisChart(spec: ChartSpec, style: MarkdownStyle, modifier: Modifier)
         }
 
         // X 轴标签（最多 6 个，避免挤在一起）
-        if (spec.labels.isNotEmpty()) {
-            val stride = (spec.labels.size / 6).coerceAtLeast(1)
-            spec.labels.forEachIndexed { index, label ->
+        val labelCount = minOf(spec.labels.size, points)
+        if (labelCount > 0) {
+            val stride = ((labelCount + 5) / 6).coerceAtLeast(1)
+            spec.labels.take(labelCount).forEachIndexed { index, label ->
                 if (index % stride != 0) return@forEachIndexed
                 val measured = measurer.measure(label, labelStyle)
                 val x = leftPad + step * index - measured.size.width / 2f

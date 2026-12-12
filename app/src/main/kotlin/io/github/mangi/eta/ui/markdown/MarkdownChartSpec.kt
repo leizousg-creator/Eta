@@ -51,8 +51,12 @@ internal object ChartSpecParser {
             else -> ChartSpec.Kind.LINE
         }
         val labels = root.optJSONArray("labels").toStringList()
-        val series = root.optJSONArray("series").toSeries()
+        val parsedSeries = root.optJSONArray("series").toSeries()
             .ifEmpty { root.optJSONArray("values").toValues()?.let { listOf(ChartSpec.Series(null, it)) }.orEmpty() }
+        val series = if (kind == ChartSpec.Kind.DONUT) {
+            parsedSeries.map { it.copy(values = it.values.filter { value -> value > 0f }) }
+                .filter { it.values.isNotEmpty() }
+        } else parsedSeries
         if (series.isEmpty()) return null
         val points = series.maxOfOrNull { it.values.size } ?: 0
         if (points == 0) return null
@@ -71,7 +75,7 @@ internal object ChartSpecParser {
 
     private fun JSONArray?.toValues(): List<Float>? {
         if (this == null) return null
-        val out = (0 until length()).mapNotNull { i -> optDouble(i, Double.NaN).takeIf { !it.isNaN() }?.toFloat() }
+        val out = (0 until length()).mapNotNull { i -> optDouble(i, Double.NaN).takeIf { it.isFinite() && it <= Float.MAX_VALUE && it >= -Float.MAX_VALUE }?.toFloat() }
         return out.ifEmpty { null }
     }
 
