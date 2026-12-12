@@ -33,8 +33,15 @@ jobs:
       - name: 配置构建环境
         uses: ./.github/actions/setup-build
 
-      - name: Lint
-        run: ./gradlew --no-daemon :app:lintDebug
+      - name: Lint（失败时重试一次）
+        shell: bash
+        run: |
+          if ./gradlew --no-daemon :app:lintDebug; then
+            exit 0
+          fi
+          echo "::warning::Lint 首次运行失败，等待后重试一次（常见于 Gradle 插件仓库临时不可用）。"
+          sleep 10
+          ./gradlew --no-daemon :app:lintDebug
 
       - name: 上传检查报告
         if: failure()
