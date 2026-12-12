@@ -15,3 +15,10 @@ internal data class ChatMessageIdentity(
 )
 
 internal val LocalChatMessageIdentity = staticCompositionLocalOf<ChatMessageIdentity?> { null }
+
+/**
+ * 表单提交的会话级锁：流式生成、压缩、分支或消息编辑期间为 true，
+ * 表单卡据此禁用提交，防止 spec 增量把答案重置或提交进正在被修改的消息。
+ * 由聊天会话组合提供；非聊天场景缺省 false（锁与提交由宿主缺失兜底）。
+ */
+internal val LocalChatFormSubmissionLock = androidx.compose.runtime.compositionLocalOf { false }

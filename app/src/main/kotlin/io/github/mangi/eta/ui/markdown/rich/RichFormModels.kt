@@ -115,14 +115,32 @@ internal object RichFormParser {
         return (0 until length()).mapNotNull { optString(it).takeIf(String::isNotBlank) }
     }
 
-    /** 把用户填的内容整理成一条可直接发送的消息。 */
-    fun formatSubmission(spec: InteractiveUiSpec, answers: Map<String, String>): String = buildString {
-        append("【").append(spec.title).append("】")
-        spec.controls.forEach { control ->
-            val value = answers[control.id].orEmpty()
-            if (value.isNotBlank()) {
-                append('\n').append("- ").append(control.label).append("：").append(value)
+    /**
+     * 把用户填的内容整理成一条可直接发送的用户可读消息。
+     *
+     * 内部存储保留 raw value；此处把 radio/checkbox 映射成选项的 label（找不到 label 时退回 value），
+     * checkbox 答案为 JSON 数组字符串。全空答案输出仅标题行，让发送侧自行拦截空提交。
+     */
+    fun formatSubmission(spec: InteractiveUiSpec, answers: Map<String, String>): String {
+        val lines = buildList {
+            spec.controls.forEach { control ->
+                val answer = answers[control.id].orEmpty()
+                if (answer.isBlank()) return@forEach
+                val display = when (control.kind) {
+                    UiControlKind.Radio ->
+                        control.options.firstOrNull { it.value == answer }?.label ?: answer
+                    UiControlKind.Checkbox ->
+                        RichFormAnswers.checkboxValues(answer).joinToString("、") { v ->
+                            control.options.firstOrNull { it.value == v }?.label ?: v
+                        }
+                    UiControlKind.TextInput, UiControlKind.Slider -> answer
+                }
+                if (display.isNotBlank()) add("- ${control.label}：$display")
             }
+        }
+        return buildString {
+            append("【").append(spec.title).append("】")
+            lines.forEach { append('\n').append(it) }
         }
     }
 }

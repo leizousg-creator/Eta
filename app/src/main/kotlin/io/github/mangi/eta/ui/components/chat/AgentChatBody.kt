@@ -160,6 +160,7 @@ internal fun AgentChatBody(
     canCompactContext: Boolean,
     onModelSelected: (String) -> Unit,
     onSubmit: (String) -> Unit,
+    onFormSubmit: (String) -> Boolean = { false },
     onInterruptAndSubmit: (String) -> Unit = onSubmit,
     onSteerQueuedMessage: (String) -> Unit = {},
     onRecallQueuedMessage: (String, String) -> Unit = { _, _ -> },
@@ -189,10 +190,20 @@ internal fun AgentChatBody(
     topInset: Dp = 0.dp,
     modifier: Modifier = Modifier,
 ) {
-    // 表单卡片提交时直接走这里的发送入口（见 RichFormSubmitBus）
-    androidx.compose.runtime.SideEffect {
-        io.github.mangi.eta.ui.markdown.rich.RichFormSubmitBus.submitter = onSubmit
+    // 会话身份：AgentHomeScreen 提供 conversationId（messageId 为空占位），据此隔离宿主实例。
+    val conversationKeyForForms = io.github.mangi.eta.ui.components.LocalChatMessageIdentity.current?.conversationId
+    // 表单提交宿主：会话作用域，替代旧的全局 RichFormSubmitBus。
+    // send 返回 false 仅在聊天发送入口判定无法受理时；流式期间的提交由 lock + 宿主双重拒绝。
+    val latestFormSubmit = rememberUpdatedState(onFormSubmit)
+    val latestFormCanSubmit = rememberUpdatedState(!isStreaming && !isCompacting && !isBranching && messageEdit == null)
+    val formSubmitHost = remember(conversationKeyForForms) {
+        io.github.mangi.eta.ui.markdown.rich.RichFormSubmitHost(
+            conversationId = conversationKeyForForms,
+            canSubmitNow = { latestFormCanSubmit.value },
+            send = { text -> latestFormSubmit.value(text) },
+        )
     }
+    val formSubmissionLocked = isStreaming || isCompacting || isBranching || messageEdit != null
     val visibleMessages = remember(messages, messageEdit?.targetMessageId, messageEdit?.preserveFollowingMessages) {
         AgentConversationRevisionReducer.visibleMessagesForEdit(
             messages = messages,
@@ -249,7 +260,14 @@ internal fun AgentChatBody(
         }
     }
 
-    SpeechPlaybackHost {
+    androidx.compose.runtime.CompositionLocalProvider(
+        io.github.mangi.eta.ui.markdown.rich.LocalRichFormSubmitHost provides formSubmitHost,
+        io.github.mangi.eta.ui.components.LocalChatFormSubmissionLock provides formSubmissionLocked,
+    ) {
+        androidx.compose.runtime.DisposableEffect(formSubmitHost) {
+            onDispose { formSubmitHost.deactivate() }
+        }
+        SpeechPlaybackHost {
         SpeechAutoReadAloud(messages = messages, isStreaming = isStreaming)
         AgentChatScaffold(
             visibleMessages = visibleMessages,
@@ -320,6 +338,7 @@ internal fun AgentChatBody(
             topInset = topInset,
             modifier = modifier,
         )
+    }
     }
 }
 

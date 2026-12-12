@@ -34,13 +34,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.mangi.eta.ui.components.LocalChatMessageIdentity
 import io.github.mangi.eta.ui.markdown.MarkdownStyle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.math.roundToInt
-
-/** 表单提交出口：由聊天界面注入，提交即发一条用户消息。 */
-internal val LocalRichFormSubmitter = androidx.compose.runtime.compositionLocalOf<((String) -> Unit)?> { null }
 
 /**
  * 交互表单卡片：Agent 在对话里直接甩一张表单，用户填完点提交，
@@ -50,29 +48,50 @@ internal val LocalRichFormSubmitter = androidx.compose.runtime.compositionLocalO
 internal fun MarkdownFormCard(
     spec: InteractiveUiSpec,
     style: MarkdownStyle,
+    blockOffset: Int,
+    submissionLocked: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val submit = LocalRichFormSubmitter.current
-    val answers = remember(spec) { mutableStateMapOf<String, String>() }
-    var submitted by remember(spec) { mutableStateOf(false) }
+    val host = LocalRichFormSubmitHost.current
+    val identity = LocalChatMessageIdentity.current
     val cardShape = RoundedCornerShape(14.dp)
 
-    // 默认值初始化
-    remember(spec) {
-        spec.controls.forEach { control ->
-            when {
-                control.kind == UiControlKind.Checkbox && control.defaultValues.isNotEmpty() ->
-                    answers[control.id] = control.defaultValues.joinToString(", ")
-                control.kind == UiControlKind.Slider ->
-                    answers[control.id] = control.defaultValue ?: control.min.roundToInt().toString()
-                !control.defaultValue.isNullOrBlank() -> answers[control.id] = control.defaultValue!!
-            }
-        }
-        true
+    // 稳定键：会话 + 消息 + 块(id/offset) + 表单指纹；无身份（非聊天预览）退回临时模式，仅内存。
+    val stableKey = remember(spec, identity, blockOffset) {
+        FormSubmissionKeys.stableKey(
+            conversationId = identity?.conversationId,
+            messageId = identity?.messageId,
+            blockId = spec.id,
+            blockOffset = blockOffset,
+            specFingerprint = FormSubmissionKeys.fingerprint(spec),
+        )
+    }
+    val positionalKey = stableKey ?: "form-transient-$blockOffset"
+    val repository = host?.repository
+    val restored = remember(positionalKey) {
+        val saved = stableKey?.let { repository?.answersJson(it) }
+        if (saved != null) RichFormAnswers.decode(saved) else RichFormAnswers.initial(spec)
+    }
+    val answers = remember(positionalKey, restored) { mutableStateMapOf<String, String>().apply { putAll(restored) } }
+    // 已提交状态只能来自会话仓库（宿主实例内稳定）；临时模式不允许预先锁定。
+    var submitted by remember(positionalKey) {
+        mutableStateOf(stableKey != null && repository?.record(stableKey)?.submitted == true)
+    }
+    var submitting by remember(positionalKey) { mutableStateOf(false) }
+    var error by remember(positionalKey) { mutableStateOf<String?>(null) }
+
+    // 答案变化时写回仓库（覆盖保存；submitted 标志由仓库保留）。
+    androidx.compose.runtime.LaunchedEffect(answers.toMap()) {
+        val key = stableKey ?: return@LaunchedEffect
+        repository?.saveAnswers(key, RichFormAnswers.encode(answers.toMap()))
     }
 
     val missingRequired = spec.controls.any { it.required && answers[it.id].orEmpty().isBlank() }
+    val validationError = remember(answers.toMap(), spec) { RichFormAnswers.validationError(spec, answers.toMap()) }
     val summary = remember(answers.toMap(), spec) { RichFormParser.formatSubmission(spec, answers.toMap()) }
+
+    // 提交禁用条件：已提交（去重）、提交中、校验失败、无宿主，或会话当前被锁定。
+    val submitDisabled = submitted || submitting || submissionLocked || host == null || validationError != null
 
     Column(
         modifier = modifier
@@ -97,20 +116,28 @@ internal fun MarkdownFormCard(
         }
 
         spec.controls.forEach { control ->
+            val controlsEnabled = !submitted && !submitting
             when (control.kind) {
-                UiControlKind.Radio -> ChoiceControl(control, style, answers, multi = false, enabled = !submitted)
-                UiControlKind.Checkbox -> ChoiceControl(control, style, answers, multi = true, enabled = !submitted)
-                UiControlKind.Slider -> SliderControl(control, style, answers, enabled = !submitted)
-                UiControlKind.TextInput -> TextControl(control, style, answers, enabled = !submitted)
+                UiControlKind.Radio -> ChoiceControl(control, style, answers, multi = false, enabled = controlsEnabled)
+                UiControlKind.Checkbox -> ChoiceControl(control, style, answers, multi = true, enabled = controlsEnabled)
+                UiControlKind.Slider -> SliderControl(control, style, answers, enabled = controlsEnabled)
+                UiControlKind.TextInput -> TextControl(control, style, answers, enabled = controlsEnabled)
             }
         }
 
         Row(verticalAlignment = Alignment.CenterVertically) {
-            if (missingRequired) {
+            val hintText = when {
+                error != null -> error!!
+                validationError != null -> validationError!!
+                missingRequired -> "还有必填项没填"
+                host == null -> "当前不在聊天会话中，无法提交"
+                else -> null
+            }
+            if (hintText != null) {
                 Text(
-                    text = "还有必填项没填",
+                    text = hintText,
                     style = MiuixTheme.textStyles.footnote2.copy(fontSize = 11.sp),
-                    color = style.secondaryColor,
+                    color = if (error != null) MiuixTheme.colorScheme.error else style.secondaryColor,
                     modifier = Modifier.weight(1f),
                 )
             } else {
@@ -122,24 +149,44 @@ internal fun MarkdownFormCard(
                     .background(
                         when {
                             submitted -> style.subtleBorderColor
-                            missingRequired -> style.subtleBorderColor
+                            submitDisabled || missingRequired -> style.subtleBorderColor
                             else -> MiuixTheme.colorScheme.primary
                         }
                     )
-                    .clickable(enabled = !submitted && !missingRequired) {
-                        submitted = true
-                        val target = submit ?: { text: String -> RichFormSubmitBus.submit(text) }
-                        target(summary)
+                    .clickable(enabled = !submitDisabled && !missingRequired) {
+                        error = null
+                        when (val decision = FormSubmissionGate.evaluate(host, alreadySubmitted = submitted)) {
+                            FormSubmissionGate.Decision.Deduped -> {
+                                submitted = true
+                            }
+                            is FormSubmissionGate.Decision.Rejected -> {
+                                error = decision.reason
+                            }
+                            FormSubmissionGate.Decision.Proceed -> {
+                                submitting = true
+                                val accepted = host?.submit(summary) == true
+                                submitting = false
+                                if (accepted) {
+                                    submitted = true
+                                    stableKey?.let { key ->
+                                        repository?.markSubmitted(key, RichFormAnswers.encode(answers.toMap()))
+                                    }
+                                } else {
+                                    error = "提交失败，请稍后重试"
+                                }
+                            }
+                        }
                     }
                     .padding(horizontal = 16.dp, vertical = 8.dp),
             ) {
                 Text(
                     text = when {
                         submitted -> "已提交"
+                        submitting -> "提交中…"
                         else -> spec.submitLabel ?: "提交"
                     },
                     style = MiuixTheme.textStyles.footnote2.copy(fontSize = 12.sp, fontWeight = FontWeight.Medium),
-                    color = if (!submitted && !missingRequired) Color.White else style.secondaryColor,
+                    color = if (!submitDisabled && !missingRequired) Color.White else style.secondaryColor,
                 )
             }
         }
@@ -154,8 +201,10 @@ private fun ChoiceControl(
     multi: Boolean,
     enabled: Boolean,
 ) {
-    val selected = remember(answers.toMap(), control.id) {
-        answers[control.id].orEmpty().split(", ").filter { it.isNotBlank() }.toSet()
+    val selected = remember(answers.toMap(), control.id, multi) {
+        val answer = answers[control.id]
+        if (multi) RichFormAnswers.checkboxValues(answer).toSet()
+        else answer?.takeIf { it.isNotBlank() }?.let(::setOf).orEmpty()
     }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         ControlLabel(control, style)
@@ -171,7 +220,11 @@ private fun ChoiceControl(
                         } else {
                             setOf(option.value)
                         }
-                        answers[control.id] = next.joinToString(", ")
+                        answers[control.id] = if (multi) {
+                            RichFormAnswers.encodeCheckbox(next)
+                        } else {
+                            next.firstOrNull().orEmpty()
+                        }
                     }
                     .padding(vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,

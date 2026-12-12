@@ -15,6 +15,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.mangi.eta.ui.components.LocalChatFormSubmissionLock
 import io.github.mangi.eta.ui.markdown.rich.MarkdownFormCard
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -24,7 +25,12 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 internal fun MarkdownFormBlockView(block: MarkdownFormBlock, scope: MarkdownRenderScope) {
     val spec = block.spec
     if (spec != null) {
-        MarkdownFormCard(spec = spec, style = scope.style)
+        MarkdownFormCard(
+            spec = spec,
+            style = scope.style,
+            blockOffset = block.offset,
+            submissionLocked = LocalChatFormSubmissionLock.current,
+        )
         return
     }
     val style = scope.style

@@ -80,6 +80,11 @@ internal fun AgentHomeScreen(
                     canCompactContext = state.canCompactContext,
                     onModelSelected = { onAction(AgentHomeAction.ModelSelected(it)) },
                     onSubmit = { text -> onAction(AgentHomeAction.SubmitMessage(text)) },
+                    onFormSubmit = { text ->
+                        var accepted = false
+                        onAction(AgentHomeAction.SubmitMessage(text, { accepted = it }, isFormSubmission = true))
+                        accepted
+                    },
                     onInterruptAndSubmit = { text -> onAction(AgentHomeAction.InterruptAndSubmitMessage(text)) },
                     onSteerQueuedMessage = { id -> onAction(AgentHomeAction.SteerQueuedMessage(id)) },
                     onRecallQueuedMessage = { id, draft -> onAction(AgentHomeAction.RecallQueuedMessage(id, draft)) },

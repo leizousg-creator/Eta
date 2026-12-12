@@ -38,10 +38,67 @@ class RichFormParserTest {
         val spec = RichFormParser.parse(sample)!!
         val text = RichFormParser.formatSubmission(spec, mapOf("plan" to "a", "note" to "越快越好"))
         assertTrue(text.contains("【选个方案】"))
-        assertTrue(text.contains("方案：a"))
+        // radio 输出用户可读 label，不是 raw value
+        assertTrue(text.contains("方案：方案 A"))
         assertTrue(text.contains("补充：越快越好"))
         // 没填的字段不出现
         assertTrue(!text.contains("关注点"))
+    }
+
+    @Test
+    fun checkboxSubmissionUsesLabelsAndHandlesCommaValues() {
+        val spec = RichFormParser.parse(sample)!!
+        val answers = mapOf("tags" to RichFormAnswers.encodeCheckbox(setOf("速度")))
+        val text = RichFormParser.formatSubmission(spec, answers)
+        assertTrue(text.contains("关注点：速度"))
+        // raw value 含逗号的 option 不会被错误拆分
+        val spec2 = RichFormParser.parse("""
+            {"title":"t","controls":[{"id":"c","kind":"checkbox","options":[
+              {"value":"a,b","label":"A或B"},{"value":"c","label":"C"}]}]}
+        """.trimIndent())!!
+        val ans2 = mapOf("c" to RichFormAnswers.encodeCheckbox(setOf("a,b")))
+        val text2 = RichFormParser.formatSubmission(spec2, ans2)
+        assertTrue(text2.contains("A或B"))
+        assertTrue(!text2.contains("、C"))
+        // 多选 raw value 即使含分隔符也按 JSON 数组语义保留。
+        assertEquals(listOf("a,b"), RichFormAnswers.checkboxValues(ans2["c"]))
+    }
+
+    @Test
+    fun defaultValuesAreValidatedBeforeApplying() {
+        val spec = RichFormParser.parse("""
+            {"title":"t","controls":[
+              {"id":"r","kind":"radio","defaultValue":"nope","options":[{"value":"a","label":"A"}]},
+              {"id":"c","kind":"checkbox","defaultValues":["a","bad"],"options":[{"value":"a","label":"A"}]},
+              {"id":"s","kind":"slider","defaultValue":"NaN","min":0,"max":100},
+              {"id":"t","kind":"text","defaultValue":"ok"}
+            ]}
+        """.trimIndent())!!
+        val answers = RichFormAnswers.initial(spec)
+        assertTrue(!answers.containsKey("r"))
+        assertEquals(listOf("a"), RichFormAnswers.checkboxValues(answers["c"]))
+        assertEquals("0", answers["s"])
+        assertEquals("ok", answers["t"])
+    }
+
+    @Test
+    fun requiredValidationChecksSelectionValidity() {
+        val spec = RichFormParser.parse("""
+            {"title":"t","controls":[
+              {"id":"r","kind":"radio","required":true,"options":[{"value":"a","label":"A"}]},
+              {"id":"c","kind":"checkbox","required":true,"options":[{"value":"a","label":"A"}]}
+            ]}
+        """.trimIndent())!!
+        assertEquals("「r」还没选", RichFormAnswers.validationError(spec, emptyMap()))
+        assertEquals(
+            "「c」至少勾选一项",
+            RichFormAnswers.validationError(spec, mapOf("r" to "a", "c" to "[]")),
+        )
+        assertEquals(
+            "「r」的选择无效，请重新选择",
+            RichFormAnswers.validationError(spec, mapOf("r" to "bogus", "c" to RichFormAnswers.encodeCheckbox(setOf("a")))),
+        )
+        assertNull(RichFormAnswers.validationError(spec, mapOf("r" to "a", "c" to RichFormAnswers.encodeCheckbox(setOf("a")))))
     }
 
     @Test

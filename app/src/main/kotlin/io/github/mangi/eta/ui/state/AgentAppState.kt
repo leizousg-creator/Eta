@@ -1547,12 +1547,33 @@ internal class AgentAppState(
         },
     )
 
-    fun sendCurrentMessage(submittedText: String? = null) {
+    fun sendCurrentMessage(submittedText: String? = null): Boolean =
         submitOrQueueCurrentMessage(submittedText = submittedText, immediateInterrupt = false)
-    }
 
-    fun interruptAndSendCurrentMessage(submittedText: String? = null) {
+    fun interruptAndSendCurrentMessage(submittedText: String? = null): Boolean =
         submitOrQueueCurrentMessage(submittedText = submittedText, immediateInterrupt = true)
+
+    /** 表单提交作为独立消息发送，不消费输入框里尚未发送的文本或附件。 */
+    fun sendFormMessage(submittedText: String): Boolean {
+        val prompt = submittedText.trim()
+        if (prompt.isBlank() || !homeState.isConversationLoaded || homeState.isStreaming ||
+            homeState.isCompacting || homeState.messageEdit != null ||
+            selectedConversationId in pendingConversationDeletes
+        ) return false
+
+        val conversationId = selectedConversationId ?: newConversationId().also {
+            selectedConversationId = it
+        }
+        dispatchMessageToConversation(
+            conversationId = conversationId,
+            state = homeState,
+            prompt = prompt,
+            pendingImages = emptyList(),
+            pendingFileReferences = emptyList(),
+            editBoundary = null,
+            preserveCurrentDraft = true,
+        )
+        return true
     }
 
     fun steerQueuedMessage(id: String) {
@@ -1619,18 +1640,18 @@ internal class AgentAppState(
     private fun submitOrQueueCurrentMessage(
         submittedText: String?,
         immediateInterrupt: Boolean,
-    ) {
+    ): Boolean {
         if (!homeState.isConversationLoaded || homeState.isCompacting ||
-            selectedConversationId in pendingConversationDeletes) return
+            selectedConversationId in pendingConversationDeletes) return false
         val prompt = (submittedText ?: homeState.input).trim()
         val pendingImages = homeState.pendingImages
         val pendingFileReferences = homeState.pendingFileReferences
         if (prompt.isBlank() && pendingImages.isEmpty() && pendingFileReferences.isEmpty()) {
-            return
+            return false
         }
         if (!homeState.isStreaming) {
             homeState.messageEdit?.takeIf { it.preserveFollowingMessages }?.let { edit ->
-                val updated = RoleplayConversationReducer.edit(homeState, edit.targetMessageId, prompt) ?: return
+                val updated = RoleplayConversationReducer.edit(homeState, edit.targetMessageId, prompt) ?: return false
                 updateCurrentConversation(updated.copy(
                     input = edit.previousInput,
                     pendingImages = edit.previousImages,
@@ -1639,7 +1660,7 @@ internal class AgentAppState(
                 ))
                 refreshConversationSummaries()
                 persistConversations()
-                return
+                return true
             }
         }
         val fileReferences = pendingFileReferences.map { it.reference }
@@ -1655,7 +1676,7 @@ internal class AgentAppState(
                 appContext.getString(R.string.state_ui_file_path_reference_requires_opening_the_termina_deca4c),
                 Toast.LENGTH_SHORT,
             ).show()
-            return
+            return false
         }
 
         if (homeState.isStreaming) {
@@ -1676,7 +1697,7 @@ internal class AgentAppState(
                     appContext.getString(R.string.chat_queue_steer_images_deferred),
                     Toast.LENGTH_SHORT,
                 ).show()
-                return
+                return true
             }
             updateCurrentConversation(
                 state = AgentMessageQueueReducer.enqueue(homeState, queued),
@@ -1685,7 +1706,7 @@ internal class AgentAppState(
             if (immediateInterrupt) {
                 steerToActiveRun(selectedConversationId, queued)
             }
-            return
+            return true
         }
 
         val edit = homeState.messageEdit
@@ -1698,7 +1719,7 @@ internal class AgentAppState(
         }
         if (edit != null && editBoundary == null) {
             cancelMessageEdit()
-            return
+            return false
         }
 
         val conversationId = selectedConversationId ?: newConversationId().also {
@@ -1712,6 +1733,7 @@ internal class AgentAppState(
             pendingFileReferences = pendingFileReferences,
             editBoundary = editBoundary,
         )
+        return true
     }
 
     private fun steerToActiveRun(
