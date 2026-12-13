@@ -8,7 +8,6 @@ import android.util.LruCache
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import java.io.File
-import io.github.mangi.eta.agent.imagegen.GeneratedImageStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -80,33 +79,17 @@ internal object MarkdownImageLoader {
         }
     }
 
-    internal fun isAllowedLocalSource(context: Context, source: String): Boolean {
-        val uri = runCatching { Uri.parse(source) }.getOrNull() ?: return false
-        return when (uri.scheme?.lowercase()) {
-            "content" -> uri.authority == "${context.packageName}.fileprovider" &&
-                (uri.path.orEmpty().startsWith("/generated_images/") ||
-                    uri.path.orEmpty().startsWith("/shared_images/"))
-            "file", null -> {
-                val path = if (uri.scheme == "file") uri.path.orEmpty() else source
-                GeneratedImageStore.isManagedGeneratedFile(context, File(path))
-            }
-            else -> false
-        }
-    }
-
     private fun decodeLocal(context: Context, source: String, maxDimensionPx: Int): ImageBitmap? {
-        if (!isAllowedLocalSource(context, source)) return null
-        val uri = Uri.parse(source)
-        if (uri.scheme.equals("content", ignoreCase = true)) {
-            val bytes = context.contentResolver.openInputStream(uri)?.use {
+        val uri = runCatching { Uri.parse(source) }.getOrNull() ?: return null
+        val bytes = if (uri.scheme.equals("content", ignoreCase = true) || uri.scheme.equals("file", ignoreCase = true)) {
+            context.contentResolver.openInputStream(uri)?.use {
                 MarkdownImageLoadSupport.readBounded(it, MAX_BYTES)
             } ?: return null
-            return decodeBytes(bytes, maxDimensionPx)?.asImageBitmap()
+        } else {
+            val file = File(source)
+            if (!file.isFile || file.length() > MAX_BYTES) return null
+            file.inputStream().use { MarkdownImageLoadSupport.readBounded(it, MAX_BYTES) } ?: return null
         }
-        // 本地路径只允许 Eta 生图库自己的受管文件，不读取任意 app 私有文件或共享存储路径。
-        val file = File(if (uri.scheme.equals("file", ignoreCase = true)) uri.path.orEmpty() else source)
-        if (!file.isFile || file.length() > MAX_BYTES) return null
-        val bytes = file.inputStream().use { MarkdownImageLoadSupport.readBounded(it, MAX_BYTES) } ?: return null
         return decodeBytes(bytes, maxDimensionPx)?.asImageBitmap()
     }
 
