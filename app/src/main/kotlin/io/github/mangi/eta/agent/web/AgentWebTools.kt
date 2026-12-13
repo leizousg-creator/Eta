@@ -116,7 +116,7 @@ internal class AgentWebTools(
         val snapshot: Snapshot
         if (args.has("url")) {
             val rawUrl = args.getString("url")
-            val validatedUrl = WebHttpTransport.validateUrl(rawUrl).toString()
+            val validatedUrl = transport.validateRequestUrl(rawUrl).toString()
             val config = runtimeConfig()
             snapshot = when (config.fetchBackend) {
                 WebToolBackend.BUILTIN -> fetchLocalSnapshot(validatedUrl)

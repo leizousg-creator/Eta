@@ -119,7 +119,7 @@ internal object AgentMessageQueueReducer {
         if (state.queuedMessages.any { it.id == item.id }) return state
         val normalized = item.copy(immediateInterrupt = false)
         return state.copy(
-            queuedMessages = listOf(normalized) + state.queuedMessages.map { it.copy(immediateInterrupt = false) },
+            queuedMessages = listOf(normalized) + state.queuedMessages,
         )
     }
 

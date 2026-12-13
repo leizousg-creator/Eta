@@ -18,6 +18,7 @@ import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -384,7 +385,10 @@ data: "id":1,"result":{"resultType":"complete","ttlMs":1000,"tools":[]}}
     fun endpointAcceptsUserConfiguredHttpAndHttpsUrls() {
         assertEquals("https", validateMcpEndpoint("https://example.com/mcp").scheme)
         assertEquals("http", validateMcpEndpoint("http://127.0.0.1:8080/mcp").scheme)
-        assertEquals("http", validateMcpEndpoint("http://192.168.1.2:8080/mcp").scheme)
+        assertEquals("http", validateMcpEndpoint("http://dev.localhost:8080/mcp").scheme)
+        assertTrue(runCatching { validateMcpEndpoint("http://192.168.1.2:8080/mcp") }.isFailure)
+        assertTrue(runCatching { validateMcpEndpoint("http://mcp.example.com/mcp") }.isFailure)
+        assertEquals("https", validateMcpEndpoint("https://192.168.1.2:8080/mcp").scheme)
         assertEquals("user", validateMcpEndpoint("https://user@example.com/mcp").username)
         assertNotNull(runCatching { validateMcpEndpoint("not a url") }.exceptionOrNull())
     }

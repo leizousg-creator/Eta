@@ -558,5 +558,12 @@ internal class McpJsonRpcException(
 private class McpProtocolCompatibilityException(cause: Throwable) : IOException(cause.message, cause)
 
 internal fun validateMcpEndpoint(raw: String): okhttp3.HttpUrl {
-    return raw.trim().toHttpUrlOrNull() ?: error(AppStrings.get(R.string.mcp_err_invalid_url, "MCP 地址无效"))
+    val url = raw.trim().toHttpUrlOrNull()
+        ?: error(AppStrings.get(R.string.mcp_err_invalid_url, "MCP 地址无效"))
+    val loopback = url.host == "localhost" || url.host.endsWith(".localhost") ||
+        url.host == "127.0.0.1" || url.host == "::1"
+    require(url.isHttps || loopback) {
+        "远程 MCP 服务必须使用 HTTPS；仅 localhost/loopback 开发端点允许 HTTP"
+    }
+    return url
 }
