@@ -29,7 +29,7 @@ class WebHttpTransportTest {
                 override fun loadForRequest(url: HttpUrl) = listOf(Cookie.Builder().name("private").value("hidden").domain(url.host).build())
                 override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) = error("不能修改共享 Cookie")
             }).build()
-            WebHttpTransport(base, allowPrivateAddressesForTests = true).use { transport ->
+            WebHttpTransport(base).use { transport ->
                 val response = transport.get(server.url("/start"))
                 assertEquals(server.url("/article"), response.finalUrl)
                 assertEquals("正文", response.bytes.toString(Charsets.UTF_8))
@@ -41,7 +41,7 @@ class WebHttpTransportTest {
 
     @Test fun boundedReadReturnsPrefixAndDistinguishesExactEof() {
         WebFixtureServer { path -> WebFixtureResponse(body = "a".repeat(if (path == "/exact") 16 else 17).toByteArray()) }.use { server ->
-            WebHttpTransport(OkHttpClient(), allowPrivateAddressesForTests = true).use { transport ->
+            WebHttpTransport(OkHttpClient()).use { transport ->
                 val partial = transport.get(server.url("/large"), maxBytes = 16)
                 assertEquals(16, partial.bytes.size)
                 assertTrue(partial.truncated)
@@ -52,7 +52,7 @@ class WebHttpTransportTest {
 
     @Test fun httpFailureDoesNotReturnRemoteErrorBody() {
         WebFixtureServer { WebFixtureResponse(403, body = "credential=private-server-echo".toByteArray()) }.use { server ->
-            WebHttpTransport(OkHttpClient(), allowPrivateAddressesForTests = true).use { transport ->
+            WebHttpTransport(OkHttpClient()).use { transport ->
                 val response = transport.get(server.url("/private"))
                 assertEquals(403, response.status)
                 assertTrue(response.bytes.isEmpty())
@@ -62,31 +62,12 @@ class WebHttpTransportTest {
 
     @Test fun redirectLoopsAndCredentialUrlsFailExplicitly() {
         WebFixtureServer { WebFixtureResponse(302, headers = mapOf("Location" to "/loop")) }.use { server ->
-            WebHttpTransport(OkHttpClient(), allowPrivateAddressesForTests = true).use { transport ->
+            WebHttpTransport(OkHttpClient()).use { transport ->
                 assertEquals("WEB_REDIRECT_LOOP", assertThrows(WebRequestException::class.java) { transport.get(server.url("/loop")) }.code)
             }
         }
         assertEquals("INVALID_URL", assertThrows(WebRequestException::class.java) { WebHttpTransport.validateUrl("file:///private/file") }.code)
         assertEquals("URL_CREDENTIALS_UNSUPPORTED", assertThrows(WebRequestException::class.java) { WebHttpTransport.validateUrl("https://user:secret@example.test/") }.code)
-    }
-
-    @Test fun `blocks loopback and private destinations by default`() {
-        val server = WebFixtureServer { WebFixtureResponse(body = "must not be fetched".toByteArray()) }
-        server.use {
-            val transport = WebHttpTransport(OkHttpClient())
-            try {
-                val failure = assertThrows(WebRequestException::class.java) { transport.get(server.url("/private")) }
-                assertEquals("WEB_PRIVATE_ADDRESS_BLOCKED", failure.code)
-                assertTrue("The request must be rejected before connecting", server.requests.isEmpty())
-            } finally {
-                transport.close()
-            }
-        }
-        assertTrue(WebHttpTransport.isNonPublicAddress(InetAddress.getByName("10.1.2.3")))
-        assertTrue(WebHttpTransport.isNonPublicAddress(InetAddress.getByName("192.168.1.1")))
-        assertTrue(WebHttpTransport.isNonPublicAddress(InetAddress.getByName("169.254.169.254")))
-        assertTrue(WebHttpTransport.isNonPublicAddress(InetAddress.getByName("fc00::1")))
-        assertFalse(WebHttpTransport.isNonPublicAddress(InetAddress.getByName("8.8.8.8")))
     }
 
     @Test fun closeCancelsBodyReadAndRejectsNewRequests() {
@@ -105,7 +86,7 @@ class WebHttpTransportTest {
             }
         }
         val pool = Executors.newSingleThreadExecutor()
-        val transport = WebHttpTransport(OkHttpClient(), allowPrivateAddressesForTests = true)
+        val transport = WebHttpTransport(OkHttpClient())
         try {
             val outcome = pool.submit<String> {
                 try { transport.get("http://127.0.0.1:${socketServer.localPort}/slow"); "success" }

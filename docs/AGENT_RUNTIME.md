@@ -163,7 +163,7 @@ Eta 直接作为 MCP 客户端连接远程 Streamable HTTP 服务器，不把协
 
 工具默认关闭，服务器也可整体停用。添加服务器时先发现并缓存工具目录，用户再逐项启用；未标记只读的工具需要额外确认。现代服务的目录按 `ttlMs` 到期并在下次 run 前刷新，legacy 目录由用户手动刷新。工具发现遵循 MCP 游标分页规范（将 `nextCursor` 视为不透明字符串，仅在字段缺失或为 `null` 时结束），单服务器支持最多 2048 个工具、64 页与 200 万字符目录预算，并通过分块表持久化超大工具目录；若仍触及保护上界或检测到重复游标，会记录截断原因并在界面明确提示，不静默丢弃。每次 run 开始时一并冻结启用目录与 Bearer Token，并生成带服务器命名空间的模型工具名，因此后续设置变化不会改变正在执行的 schema 或账户。Eta 不因 `$ref`、组合关键字、条件关键字等复杂 Schema 禁用工具，而是保留参数声明，由 Provider 适配其接口格式，实际参数交给 MCP 服务解释；现代 Streamable HTTP 的 `x-mcp-header` 参数会同步映射为请求头。
 
-MCP 地址由用户直接配置。远程 MCP 端点必须使用 HTTPS；仅 `localhost`、`.localhost` 与 loopback IP 允许 HTTP，供本机开发服务使用。局域网 MCP 应配置 HTTPS，避免 Bearer Token、工具参数与结果在网络上明文传输。HTTP(S) 端点仍使用共享 OkHttp 连接、重定向与超时设置。Agent 网页抓取工具会在 DNS 解析时拒绝 loopback、私有、link-local、共享地址及 IPv6 unique-local 目标，并对每个重定向目标重新校验。Bearer Token 通过 Android Keystore 加密后保存在本机。MCP 原始参数与结果只在当前回合使用，持久 transcript、运行 checkpoint 和归档只保留脱敏记录；文本、结构化结果、图片、分页次数和单次 run 工具数仍有独立预算，不支持或超出预算的结果会携带明确标记。取消 run 会立即封闭新调用并关闭在途 HTTP 请求，legacy session 的释放只做异步 best-effort，不阻塞取消线程。
+MCP 地址由用户直接配置，支持 HTTP 与 HTTPS，也支持本机和局域网端点（例如同一设备的模块 MCP 服务）。HTTP 会明文传输 Bearer Token、工具参数与结果，因此仅应连接用户信任的网络和服务器；公网服务建议使用 HTTPS。Web 抓取工具按用户提供的网址请求，也允许用户网络中的本机或局域网服务。Bearer Token 通过 Android Keystore 加密后保存在本机。MCP 原始参数与结果只在当前回合使用，持久 transcript、运行 checkpoint 和归档只保留脱敏记录；文本、结构化结果、图片、分页次数和单次 run 工具数仍有独立预算，不支持或超出预算的结果会携带明确标记。取消 run 会立即封闭新调用并关闭在途 HTTP 请求，legacy session 的释放只做异步 best-effort，不阻塞取消线程。
 
 ## 长期记忆
 

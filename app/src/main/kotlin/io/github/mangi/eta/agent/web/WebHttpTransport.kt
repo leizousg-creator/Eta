@@ -5,7 +5,6 @@ import java.io.Closeable
 import java.io.IOException
 import java.io.InterruptedIOException
 import java.net.ProtocolException
-import java.net.InetAddress
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -13,7 +12,6 @@ import okhttp3.Call
 import okhttp3.CookieJar
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
-import okhttp3.Dns
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -32,19 +30,8 @@ internal data class WebHttpResponse(
 )
 
 /** 独立匿名 GET 请求，不继承 WebView 登录状态；关闭只取消本次运行拥有的请求。 */
-internal class WebHttpTransport(
-    baseClient: OkHttpClient,
-    /** Only tests with loopback fixture servers may opt in; production callers always use the safe default. */
-    private val allowPrivateAddressesForTests: Boolean = false,
-) : Closeable {
+internal class WebHttpTransport(baseClient: OkHttpClient) : Closeable {
     private val client = baseClient.newBuilder()
-        .dns(Dns { hostname ->
-            val addresses = InetAddress.getAllByName(hostname).toList()
-            if (!allowPrivateAddressesForTests && addresses.any(::isNonPublicAddress)) {
-                throw WebRequestException("WEB_PRIVATE_ADDRESS_BLOCKED", "网页请求不允许访问环回、局域网或保留地址")
-            }
-            addresses
-        })
         .cookieJar(CookieJar.NO_COOKIES)
         .cache(null)
         .authenticator(okhttp3.Authenticator.NONE)
@@ -60,9 +47,6 @@ internal class WebHttpTransport(
     fun ensureActive() {
         if (closed.get() || Thread.currentThread().isInterrupted) throw WebRequestException("WEB_CANCELLED", "网页请求已取消")
     }
-
-    fun validateRequestUrl(rawUrl: String): HttpUrl =
-        validateUrl(rawUrl, allowPrivateAddressesForTests)
 
     fun get(rawUrl: String, maxBytes: Int = MAX_RESPONSE_BYTES): WebHttpResponse =
         request(rawUrl = rawUrl, method = "GET", maxBytes = maxBytes)
@@ -80,7 +64,7 @@ internal class WebHttpTransport(
         if (normalizedMethod != "GET" && normalizedMethod != "POST") {
             throw WebRequestException("INVALID_ARGUMENT", "仅支持 GET 或 POST 请求方式")
         }
-        val initial = validateUrl(rawUrl, allowPrivateAddressesForTests)
+        val initial = validateUrl(rawUrl)
         var url = initial
         var currentMethod = normalizedMethod
         var currentBody = if (normalizedMethod == "POST") body ?: byteArrayOf() else null
@@ -123,7 +107,7 @@ internal class WebHttpTransport(
                             ?: throw WebRequestException("WEB_REDIRECT_INVALID", "网页重定向缺少目标地址")
                         val resolved = url.resolve(location)
                             ?: throw WebRequestException("WEB_REDIRECT_INVALID", "网页重定向地址无效")
-                        url = validateUrl(resolved.toString(), allowPrivateAddressesForTests)
+                        url = validateUrl(resolved.toString())
                         if (response.code in setOf(301, 302, 303) && currentMethod == "POST") {
                             currentMethod = "GET"
                             currentBody = null
@@ -186,55 +170,17 @@ internal class WebHttpTransport(
             "text/html,application/xhtml+xml,text/plain,text/markdown,application/json;q=0.9,*/*;q=0.1"
         private val REDIRECT_STATUS = setOf(301, 302, 303, 307, 308)
 
-        fun validateUrl(raw: String, allowPrivateAddressesForTests: Boolean = false): HttpUrl {
+        fun validateUrl(raw: String): HttpUrl {
             if (raw.isBlank() || raw.length > 8192 || raw.any { it.isISOControl() }) {
                 throw WebRequestException("INVALID_URL", "网址为空、过长或包含无效字符")
             }
             val url = raw.toHttpUrlOrNull() ?: throw WebRequestException("INVALID_URL", "只支持完整的 HTTP(S) 网址")
-            val host = url.host
-            val isIpv4Literal = host.matches(Regex("[0-9.]+"))
-            val isIpv6Literal = ':' in host
-            if (isIpv4Literal || isIpv6Literal) {
-                val literalAddress = runCatching { InetAddress.getByName(host) }.getOrNull()
-                if (!allowPrivateAddressesForTests && literalAddress != null && isNonPublicAddress(literalAddress)) {
-                    throw WebRequestException("WEB_PRIVATE_ADDRESS_BLOCKED", "网页请求不允许访问环回、局域网或保留地址")
-                }
-            }
             if (url.username.isNotEmpty() || url.password.isNotEmpty()) {
                 throw WebRequestException("URL_CREDENTIALS_UNSUPPORTED", "此工具不接受包含用户名或密码的网址")
             }
             return url.newBuilder().fragment(null).build().also {
                 if (it.toString().length > 8192) throw WebRequestException("INVALID_URL", "编码后的网址超过长度限制")
             }
-        }
-
-        internal fun isNonPublicAddress(address: InetAddress): Boolean {
-            if (address.isAnyLocalAddress || address.isLoopbackAddress || address.isLinkLocalAddress ||
-                address.isSiteLocalAddress || address.isMulticastAddress
-            ) return true
-            val bytes = address.address
-            if (bytes.size == 16) {
-                // IPv6 unique-local fc00::/7.
-                if ((bytes[0].toInt() and 0xfe) == 0xfc) return true
-                // IPv4-mapped IPv6 addresses need the same restrictions as native IPv4.
-                if (bytes.take(10).all { it == 0.toByte() } && bytes[10] == 0xff.toByte() && bytes[11] == 0xff.toByte()) {
-                    return isNonPublicIpv4(bytes.copyOfRange(12, 16))
-                }
-                return false
-            }
-            return isNonPublicIpv4(bytes)
-        }
-
-        private fun isNonPublicIpv4(bytes: ByteArray): Boolean {
-            if (bytes.size != 4) return false
-            val a = bytes[0].toInt() and 0xff
-            val b = bytes[1].toInt() and 0xff
-            return a == 0 || a == 10 || a == 127 ||
-                (a == 100 && b in 64..127) ||
-                (a == 169 && b == 254) ||
-                (a == 172 && b in 16..31) ||
-                (a == 192 && b == 168) ||
-                (a == 198 && b in 18..19)
         }
 
         private fun validateHeader(name: String, value: String) {
