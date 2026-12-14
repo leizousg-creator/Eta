@@ -68,6 +68,7 @@
 
         <activity
             android:name=".ui.MainActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode"
             android:exported="true"
             android:label="@string/app_name"
             android:launchMode="singleTask"
@@ -91,6 +92,7 @@
 
         <activity
             android:name=".ui.screens.browser.AgentBrowserActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode"
             android:exported="false"
             android:theme="@style/Theme.Eta"
             android:windowSoftInputMode="adjustResize" />
@@ -132,7 +134,7 @@
             android:name=".agent.voice.EtaRecognitionService"
             android:exported="true"
             android:label="@string/recognition_service_label"
-            android:permission="android.permission.BIND_SPEECH_RECOGNITION_SERVICE"
+            android:permission="android.permission.BIND_RECOGNITION_SERVICE"
             android:process=":recognition">
             <intent-filter>
                 <action android:name="android.speech.RecognitionService" />
@@ -163,6 +165,15 @@
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="User-initiated interactive terminals, local Linux services and device automation tasks" />
+        </service>
+
+        <service
+            android:name=".agent.mcp.server.McpServerForegroundService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="User-enabled local HTTP MCP server for authenticated developer tools access" />
         </service>
 
         <service
@@ -202,6 +213,10 @@
 
 <receiver
             android:name=".agent.scheduler.ScheduledTaskAlarmReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".agent.mcp.server.McpServerActionReceiver"
             android:exported="false" />
 
         <receiver

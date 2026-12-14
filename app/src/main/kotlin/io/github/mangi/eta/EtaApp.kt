@@ -8,6 +8,7 @@ import io.github.libxposed.service.XposedService
 import io.github.libxposed.service.XposedServiceHelper
 import io.github.mangi.eta.agent.approval.AgentApprovalBroker
 import io.github.mangi.eta.agent.browser.BrowserSessionRegistry
+import io.github.mangi.eta.agent.mcp.server.McpServerHostSettingsRepository
 import io.github.mangi.eta.data.repository.AgentApprovalRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -44,6 +45,7 @@ class EtaApp : Application(), XposedServiceHelper.OnServiceListener {
             return
         }
         container = AppContainer(this).also(AppContainer::initialize)
+        McpServerHostSettingsRepository.init(this)
         // ETA-FORK: 提示词包存储
         io.github.mangi.eta.data.promptkit.PromptKitBridge.init(this)
         // ETA-FORK: 审批需要 Application 上下文，档位快照供工具执行线程同步读取

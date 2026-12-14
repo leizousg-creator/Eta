@@ -25,11 +25,6 @@ import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ExpandLess
-import androidx.compose.material.icons.rounded.ExpandMore
-import androidx.compose.material.icons.rounded.Hub
-import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.runtime.Composable
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
@@ -52,6 +47,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.mcp.McpServerManager
+import io.github.mangi.eta.agent.mcp.server.EtaMcpServerHost
 import io.github.mangi.eta.agent.mcp.validateMcpEndpoint
 import io.github.mangi.eta.data.model.McpAuthorizationType
 import io.github.mangi.eta.data.model.McpDiscoveryTruncation
@@ -85,10 +81,14 @@ import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.glass.GlassDialog
 import top.yukonga.miuix.kmp.glass.GlassTextField
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.Add
-import top.yukonga.miuix.kmp.icon.glass.Refresh
+import top.yukonga.miuix.kmp.icon.symbol.Add
+import top.yukonga.miuix.kmp.icon.symbol.CollapseList
+import top.yukonga.miuix.kmp.icon.symbol.ExpandList
+import top.yukonga.miuix.kmp.icon.symbol.MoreConnections
+import top.yukonga.miuix.kmp.icon.symbol.Refresh
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
@@ -187,7 +187,7 @@ internal fun McpServersScreen(
         onBack = onBack,
         actions = {
             TopBarActionButton(
-                icon = MiuixIcons.Glass.Add,
+                icon = MiuixIcons.Symbol.Add,
                 contentDescription = stringResource(R.string.mcp_add_server),
                 onClick = { showAdd = true },
             )
@@ -253,6 +253,36 @@ internal fun McpServersScreen(
             }
         },
     ) {
+        item(key = "host") {
+            val hostStatus by EtaMcpServerHost.status.collectAsStateWithLifecycle()
+            SmallTitle(stringResource(R.string.mcp_group_local_service))
+            Card(
+                modifier = Modifier
+                    .padding(horizontal = 12.dp)
+                    .padding(bottom = 12.dp),
+            ) {
+                ArrowPreference(
+                    title = stringResource(R.string.mcp_host_title),
+                    summary = stringResource(R.string.mcp_host_entry_summary),
+                    endActions = {
+                        Text(
+                            text = if (hostStatus.running) {
+                                stringResource(R.string.mcp_host_status_running)
+                            } else {
+                                stringResource(R.string.status_disabled)
+                            },
+                            fontSize = MiuixTheme.textStyles.body2.fontSize,
+                            color = if (hostStatus.running) {
+                                MiuixTheme.colorScheme.primary
+                            } else {
+                                MiuixTheme.colorScheme.onSurfaceVariantActions
+                            },
+                        )
+                    },
+                    onClick = { onNavigate(AppRoute.McpServerHost) },
+                )
+            }
+        }
         item(key = "servers") {
             Row(
                 modifier = Modifier
@@ -261,7 +291,13 @@ internal fun McpServersScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(modifier = Modifier.weight(1f)) {
-                    SmallTitle(stringResource(R.string.mcp_configured_servers, servers.size))
+                    SmallTitle(
+                        if (servers.isEmpty()) {
+                            stringResource(R.string.mcp_group_external_servers)
+                        } else {
+                            stringResource(R.string.mcp_configured_servers, servers.size)
+                        },
+                    )
                 }
                 if (totalTools > 0) {
                     GroupBatchTogglePill(
@@ -279,7 +315,7 @@ internal fun McpServersScreen(
                     ListEmptyState(
                         title = stringResource(R.string.mcp_empty_title),
                         summary = stringResource(R.string.mcp_empty_summary),
-                        icon = Icons.Rounded.Hub,
+                        icon = MiuixIcons.Symbol.MoreConnections,
                         action = {
                             TextButton(
                                 text = stringResource(R.string.mcp_add_server),
@@ -451,7 +487,7 @@ internal fun McpServerDetailScreen(
         onBack = onBack,
         actions = {
             TopBarActionButton(
-                icon = MiuixIcons.Glass.Refresh,
+                icon = MiuixIcons.Symbol.Refresh,
                 contentDescription = stringResource(R.string.mcp_refresh_tools),
                 enabled = server != null && !working,
                 onClick = onRefresh,
@@ -589,7 +625,7 @@ internal fun McpServerDetailScreen(
                     ListEmptyState(
                         title = stringResource(R.string.mcp_no_tools),
                         summary = stringResource(R.string.mcp_refresh_tools_hint),
-                        icon = Icons.Rounded.Refresh,
+                        icon = MiuixIcons.Symbol.Refresh,
                     )
                 }
             }
@@ -688,10 +724,11 @@ private fun McpToolSwitchRow(
                     overflow = TextOverflow.Ellipsis,
                 )
                 if (showRawName) {
+                    val summaryColor = MiuixTheme.colorScheme.onSurfaceVariantSummary
                     Text(
                         text = tool.name,
                         style = MiuixTheme.textStyles.footnote1,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.78f),
+                        color = summaryColor.copy(alpha = summaryColor.alpha * 0.8f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -768,7 +805,9 @@ private fun McpToolSwitchRow(
                     color = MiuixTheme.colorScheme.primary,
                 )
                 Icon(
-                    imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                    painter = rememberSymbolPainter(
+                        if (expanded) MiuixIcons.Symbol.CollapseList else MiuixIcons.Symbol.ExpandList,
+                    ),
                     contentDescription = null,
                     modifier = Modifier.size(15.dp),
                     tint = MiuixTheme.colorScheme.primary,

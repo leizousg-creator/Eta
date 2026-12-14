@@ -4,17 +4,22 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.app.KeyguardManager
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.PowerManager
+import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
 import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.overlay.AgentOverlayStatus
-import io.github.mangi.eta.agent.overlay.localizedText
 import io.github.mangi.eta.agent.overlay.islandActionText
 import io.github.mangi.eta.agent.overlay.toolDisplayName
 import io.github.mangi.eta.agent.island.VivoCapsuleExtras
@@ -31,7 +36,24 @@ internal class AgentExecutionService : Service() {
     }
     private val owner = ownerSequence.incrementAndGet()
     private var foregroundActive = false
+    private var lastStartId = 0
     @Volatile private var startRejected = false
+
+    /**
+     * 系统「锁屏显示敏感内容」默认允许，VISIBILITY_PRIVATE 只在用户主动关闭时才生效；
+     * 任务原文可能很私密，因此息屏或锁定期间主动改发脱敏内容。
+     * 息屏时键盘锁可能延迟上锁，故 SCREEN_OFF 即视为锁定，直到 USER_PRESENT 或亮屏且未上锁。
+     */
+    private var lockScreenRedacted = false
+    private val lockStateReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            when (intent.action) {
+                Intent.ACTION_SCREEN_OFF -> updateLockScreenRedaction(true)
+                Intent.ACTION_USER_PRESENT -> updateLockScreenRedaction(false)
+                Intent.ACTION_SCREEN_ON -> updateLockScreenRedaction(isKeyguardLocked())
+            }
+        }
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -41,7 +63,26 @@ internal class AgentExecutionService : Service() {
         manager.createNotificationChannel(
             NotificationChannel(CHANNEL, getString(R.string.execution_channel), NotificationManager.IMPORTANCE_LOW),
         )
+        lockScreenRedacted = !getSystemService(PowerManager::class.java).isInteractive || isKeyguardLocked()
+        ContextCompat.registerReceiver(
+            this,
+            lockStateReceiver,
+            IntentFilter().apply {
+                addAction(Intent.ACTION_SCREEN_OFF)
+                addAction(Intent.ACTION_SCREEN_ON)
+                addAction(Intent.ACTION_USER_PRESENT)
+            },
+            ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
         ensureForeground()
+    }
+
+    private fun isKeyguardLocked(): Boolean = getSystemService(KeyguardManager::class.java).isKeyguardLocked
+
+    private fun updateLockScreenRedaction(redacted: Boolean) {
+        if (lockScreenRedacted == redacted) return
+        lockScreenRedacted = redacted
+        if (foregroundActive) refreshNotification()
     }
 
     private fun ensureForeground() {
@@ -59,6 +100,7 @@ internal class AgentExecutionService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        lastStartId = startId
         if (intent?.action == ACTION_STOP) {
             stopTasks()
         } else {
@@ -72,6 +114,7 @@ internal class AgentExecutionService : Service() {
 
     override fun onDestroy() {
         if (instance === this) instance = null
+        unregisterReceiver(lockStateReceiver)
         // 销毁时同样收回本服务拥有的任务。回收在独立有界工作线程上完成，不阻塞 Main。
         mainHandler.removeCallbacks(capsuleHeartbeat)
         stopQueue.close(leases.drainOwner(owner))
@@ -116,10 +159,11 @@ internal class AgentExecutionService : Service() {
         if (leases.closeOwnerIfIdle(owner)) {
             foregroundActive = false
             stopForeground(STOP_FOREGROUND_REMOVE)
-            // 任务结束要把岛状态清掉：provider 一直返回上一次的文案时，
+            // acquire 可能在其他线程发起 startForegroundService：按 startId 停止，有新启动时保留服务并由其 onStartCommand 重新进入前台
+            stopSelf(lastStartId)
+            // ETA-FORK(原子岛): 任务结束要把岛状态清掉——provider 一直返回上一次文案时，
             // 岛进程每 3 秒轮询到的还是「操作中」，岛就永远撤不下来。
             VivoIslandPublisher.hide(this)
-            stopSelf()
         } else {
             getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification())
         }
@@ -156,82 +200,105 @@ internal class AgentExecutionService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         val taskCount = if (activeRunCount > 0) activeRunCount else leases.count()
-        val headline = executionHeadline(this, status, taskCount)
-        // 正文必须始终有内容：岛卡片要靠 notification 的 android.text 渲染，
-        // 只在 status == null 时设 contentText 会让插件拿不到文本而不建卡。
-        val summary = resources.getQuantityString(R.plurals.execution_summary, taskCount, taskCount)
-        val contentText = when {
-            status == null -> summary
-            taskCount <= 1 -> status.localizedText(resources)
-            else -> "$summary · ${status.localizedText(resources)}"
+        val content = ExecutionNotificationContent.of(resources, status, taskCount, currentTaskTitle, backgroundCommandLabels)
+        val tap = if (content.kind == ExecutionNotificationContent.Kind.BACKGROUND_COMMANDS) {
+            PendingIntent.getActivity(
+                this, 2,
+                Intent(this, MainActivity::class.java)
+                    .setAction(MainActivity.ACTION_OPEN_TERMINAL)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+        } else {
+            open
         }
-        val builder = Notification.Builder(this, CHANNEL)
+        // ETA-FORK(原子岛): 正文必须始终有内容——岛卡片要靠 notification 的 android.text 渲染，
+        // 空正文会让插件拿不到文本而不建卡。上游 publicText 只在 AGENT_RUN 下为 chip、TASKS 下非空，两条路都满足。
+        val builder = NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_notification)
             .setColor(BRAND_COLOR)
-            .setContentTitle(headline)
-            .setContentText(contentText)
-            .setContentIntent(open)
+            .setContentTitle(if (lockScreenRedacted) content.publicTitle else content.title)
+            .setContentText(if (lockScreenRedacted) content.publicText else content.text)
+            .setContentIntent(tap)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
 
-        if (status != null) {
-            builder
-                .addAction(Notification.Action.Builder(null, getString(R.string.execution_action_open), open).build())
-                .addAction(Notification.Action.Builder(null, getString(R.string.execution_action_stop), stop).build())
-        } else {
-            builder
-                .addAction(Notification.Action.Builder(null, getString(R.string.execution_stop), stop).build())
+        val publicBuilder = NotificationCompat.Builder(this, CHANNEL)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setColor(BRAND_COLOR)
+            .setContentTitle(content.publicTitle)
+            .setContentText(content.publicText)
+            .setOngoing(true)
+
+        when (content.kind) {
+            ExecutionNotificationContent.Kind.AGENT_RUN -> {
+                builder
+                    .addAction(0, getString(R.string.execution_action_open), open)
+                    .addAction(0, getString(R.string.execution_action_stop), stop)
+                if (startedAtSnapshot > 0L) {
+                    builder.setWhen(startedAtSnapshot).setShowWhen(true).setUsesChronometer(true)
+                    publicBuilder.setWhen(startedAtSnapshot).setShowWhen(true).setUsesChronometer(true)
+                }
+            }
+            ExecutionNotificationContent.Kind.BACKGROUND_COMMANDS -> builder
+                .addAction(0, getString(R.string.execution_action_open), tap)
+                .addAction(0, getString(R.string.execution_action_stop), stop)
+            ExecutionNotificationContent.Kind.TASKS -> builder.addAction(0, getString(R.string.execution_stop), stop)
         }
 
-        // 原子岛走 Android 16 的 Live Update：vivo 会把 promoted ongoing 的通知
-        // 自动渲染成岛胶囊。官方 Eta AI 4.0.0 就是这么做的——
-        // 它的 dex 里没有任何 superx/island 字符串，只有
-        // ProgressStyle + setShortCriticalText + android.requestPromotedOngoing。
+        // 只有 Agent run 在跑、且当前未由 GUI 悬浮窗接管顶部视觉位时才申请提升为 Live Update；
+        // GUI 运行或虚拟屏微缩镜显示期间退回普通前台通知，避免顶部同时出现两个胶囊冲突。
+        // ETA-FORK(原子岛): vivo 上有活跃任务时让岛优先——官方 Eta AI 4.0.0 的 dex 里没有
+        // superx/island 字符串，只有 promoted ongoing；vivo 会把它自动渲染成岛胶囊。
         val hasActiveTask = activeRunCount > 0 || leases.count() > 0
-        // vivo 上有活跃任务时让岛优先（理由见上）。
         val islandPreferred = VivoCapsuleExtras.isSupported() && hasActiveTask
-        if (status != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA &&
+        if (content.chipText != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA &&
             (!suppressLiveUpdate || islandPreferred)
         ) {
             if (islandPreferred) {
-                // 运行中：不确定进度条形态，岛内显示 shortText，默认 30 秒后自动收起
+                // 运行中：不确定进度条形态，岛内显示短文案，默认 30 秒后自动收起（心跳会续期）
                 builder
-                    .setStyle(Notification.ProgressStyle().setProgressIndeterminate(true))
+                    .setStyle(NotificationCompat.ProgressStyle().setProgressIndeterminate(true))
                     .setOngoing(true)
-                    .setShortCriticalText(status.shortText())
+                    .setShortCriticalText(status?.islandShortText() ?: "")
                     .setTimeoutAfter(LIVE_UPDATE_TIMEOUT_MS)
             } else {
-                builder
-                    .setStyle(Notification.BigTextStyle().bigText(status.shortText()))
-                    .setShortCriticalText(status.shortText())
-            }
-            if (startedAtSnapshot > 0L) {
-                builder
-                    .setWhen(startedAtSnapshot)
-                    .setShowWhen(true)
-                    .setUsesChronometer(true)
+                // 不设置 Style：标准模板满足提升条件，标题、正文、胶囊与计时器由各 ROM 按字段自行取用。
+                // ETA-FORK(原子岛): 胶囊短文案沿用岛专用短词（如 tap_element → 「点击」），不是上游的通用状态词。
+                builder.setShortCriticalText(status?.islandShortText() ?: content.chipText)
             }
             // 请求方法从 API 36.1 才公开；标准 extra 也可供支持该协议的 API 36 系统读取。
-            builder.extras.putBoolean("android.requestPromotedOngoing", true)
+            builder.setRequestPromotedOngoing(true)
         } else if (status != null && islandPreferred) {
             // Android 15 及以下没有 Live Update（API 36 才有）。
             // extras 那条路实测被 NMS 拒了（日志 superx handle result false value 2210），
             // 第三方应用写 superx 字段在系统侧就被拦。
             // 真正可行的是 hook 岛进程直接投递 bean——originos-notify-island 就是这么做的。
-            VivoCapsuleExtras.apply(this, builder, status.shortText())
+            // superx extras 只认平台 Notification.Builder：先 build 出 Compat 通知拿 extras，
+            // 再在平台 builder 上补写岛字段，返回的通知沿用同一 extras 实例。
+            val islandExtras = builder.build().extras
+            val islandBuilder = Notification.Builder(this, CHANNEL)
+                .setSmallIcon(R.drawable.ic_notification)
+                .setColor(BRAND_COLOR)
+                .setOngoing(true)
+                .addExtras(islandExtras)
+            VivoCapsuleExtras.apply(this, islandBuilder, status.islandShortText())
             VivoIslandPublisher.publish(
                 this,
-                status.shortText(),
+                status.islandShortText(),
                 VivoCapsuleExtras.CAPSULE_SHOW_SECONDS,
             )
         }
-        return builder.build()
+        return builder.setPublicVersion(publicBuilder.build()).build()
     }
 
-    /** 状态栏胶囊约 7 个字符可完整显示；更长时只取动作，具体目标留在应用内。 */
-    private fun AgentOverlayStatus.shortText(): String = when (this) {
-        // 工具名本身就是动作，直接用中文短名（「打开应用」「执行命令」「点击元素」）。
-        // 之前统一成「操作中」，用户看不出在忙什么，等于白占一格状态栏。
+    /**
+     * ETA-FORK(原子岛): 岛内短文案。
+     * 工具名本身就是动作，直接用中文短名（「打开应用」「执行命令」「点击元素」），
+     * 不再统一成「操作中」；岛收起态只有约 7 个字宽，超出截断避免被系统裁成半截。
+     */
+    private fun AgentOverlayStatus.islandShortText(): String = when (this) {
         is AgentOverlayStatus.RunningTool -> shortToolText(name)
         is AgentOverlayStatus.HostedToolRunning -> shortToolText(name)
         AgentOverlayStatus.Paused -> getString(R.string.overlay_paused)
@@ -276,6 +343,8 @@ internal class AgentExecutionService : Service() {
         private var currentArchivedSource: String = ""
         private var currentArchivedKey: String = ""
         private var currentStartedAtEpochMs: Long = 0L
+        private var currentTaskTitle: String = ""
+        private var backgroundCommandLabels: List<String> = emptyList()
         private var suppressLiveUpdate: Boolean = false
         private var publishedSignature: String? = null
 
@@ -291,6 +360,7 @@ internal class AgentExecutionService : Service() {
             archivedSource: String = "",
             archivedKey: String = "",
             startedAtEpochMs: Long = 0L,
+            taskTitle: String = "",
             suppressLiveUpdate: Boolean = false,
         ) {
             mainHandler.post {
@@ -300,24 +370,26 @@ internal class AgentExecutionService : Service() {
                 currentArchivedSource = archivedSource
                 currentArchivedKey = archivedKey
                 currentStartedAtEpochMs = startedAtEpochMs
+                currentTaskTitle = taskTitle
                 this.suppressLiveUpdate = suppressLiveUpdate
                 val count = if (activeRunCount > 0) activeRunCount else leases.count()
-                val headline = executionHeadline(context, status, count)
-                val signature = "$headline|$conversationId|$archivedSource|$archivedKey|$count|${status != null}|$suppressLiveUpdate"
+                val content = ExecutionNotificationContent.of(context.resources, status, count, taskTitle, backgroundCommandLabels)
+                val signature = listOf(
+                    content, conversationId, archivedSource, archivedKey, startedAtEpochMs, suppressLiveUpdate,
+                ).joinToString("|")
                 if (signature == publishedSignature) return@post
                 publishedSignature = signature
                 instance?.takeIf { it.foregroundActive }?.refreshNotification()
             }
         }
 
-        private fun executionHeadline(
-            context: Context,
-            status: AgentOverlayStatus?,
-            taskCount: Int,
-        ): String {
-            if (status == null) return context.getString(R.string.execution_title)
-            val statusLabel = status.localizedText(context.resources)
-            return if (taskCount > 1) "$statusLabel · $taskCount" else statusLabel
+        /** 后台命令的说明（无说明时为命令本身），按启动时间倒序；仅在没有 Agent run 时展示。 */
+        fun updateBackgroundCommands(labels: List<String>) {
+            mainHandler.post {
+                if (labels == backgroundCommandLabels) return@post
+                backgroundCommandLabels = labels
+                instance?.takeIf { it.foregroundActive }?.refreshNotification()
+            }
         }
 
         /** 必须从有效的用户入口取得引用，再创建会话或子进程；失败时调用方不启动任务。 */

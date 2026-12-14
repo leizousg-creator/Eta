@@ -1,7 +1,6 @@
 package io.github.mangi.eta.agent.approval
 
 import io.github.mangi.eta.agent.model.provider.AgentModelClient
-import io.github.mangi.eta.agent.model.AgentSensitiveToolPolicy
 import io.github.mangi.eta.agent.runtime.AgentRunCancelledException
 import org.json.JSONObject
 
@@ -64,7 +63,6 @@ internal class ApprovalToolExecutor(
             .put("code", code)
             .put("message", message)
             .toString(),
-        sensitive = AgentSensitiveToolPolicy.isSensitive(toolCall.name),
     )
 
     override fun toString(): String = "ApprovalToolExecutor(run=$runId)"

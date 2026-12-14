@@ -16,9 +16,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.BrokenImage
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -38,6 +35,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.Close1
+import top.yukonga.miuix.kmp.icon.symbol.Image
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import io.github.mangi.eta.ui.markdown.MarkdownStyle
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
@@ -160,7 +161,7 @@ private fun GridImageTile(
             )
         } else if (failed) {
             Icon(
-                imageVector = Icons.Rounded.BrokenImage,
+                painter = rememberSymbolPainter(MiuixIcons.Symbol.Image),
                 contentDescription = null,
                 modifier = Modifier.align(Alignment.Center).size(24.dp),
                 tint = style.secondaryColor,
@@ -225,7 +226,7 @@ private fun ImagePreviewDialog(
                     .padding(8.dp),
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.Close,
+                    painter = rememberSymbolPainter(MiuixIcons.Symbol.Close1),
                     contentDescription = "关闭",
                     modifier = Modifier.size(20.dp),
                     tint = androidx.compose.ui.graphics.Color.White,

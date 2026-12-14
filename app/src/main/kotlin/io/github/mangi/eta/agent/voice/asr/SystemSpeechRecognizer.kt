@@ -11,6 +11,17 @@ import android.speech.RecognitionService
 import android.speech.SpeechRecognizer
 
 internal object SystemSpeechRecognizer {
+    /**
+     * 正式常量：`android.permission.BIND_RECOGNITION_SERVICE`。
+     *
+     * SDK（含 android-36/37 的 android.jar）没有把该权限暴露成 `Manifest.permission` 常量，
+     * AndroidManifest 也不能引用不存在的常量，因此这里只能用字符串字面量。
+     * 依据：vivo Android 15 设备上 `dumpsys package com.vivo.ai.copilot` 显示其
+     * CopilotRecognitionService（android.speech.RecognitionService intent-filter）
+     * 声明的正是 android.permission.BIND_RECOGNITION_SERVICE；framework.jar 中不存在
+     * BIND_SPEECH_RECOGNITION_SERVICE 字符串。
+     */
+    internal const val BIND_RECOGNITION_SERVICE = "android.permission.BIND_RECOGNITION_SERVICE"
     fun create(context: Context): SpeechRecognizer? {
         val appContext = context.applicationContext
         resolveExternalService(appContext)?.let { component ->
@@ -49,7 +60,7 @@ internal object SystemSpeechRecognizer {
             .filter {
                 val component = ComponentName(it.packageName, it.name)
                 component == configured ||
-                    it.permission == "android.permission.BIND_SPEECH_RECOGNITION_SERVICE"
+                    it.permission == BIND_RECOGNITION_SERVICE
             }
             .sortedWith(
                 compareByDescending<android.content.pm.ServiceInfo> {
@@ -62,4 +73,44 @@ internal object SystemSpeechRecognizer {
             .firstOrNull()
 
     private const val VOICE_RECOGNITION_SERVICE = "voice_recognition_service"
+
+    /**
+     * 系统语音诊断：只做能力检查，不录音、不发送、不持久化。
+     * - services: 本机所有可被外部绑定的 RecognitionService（含默认服务标记）。
+     * - defaultService: 设置里 `voice_recognition_service` 指向的组件，可能未安装。
+     * - onDeviceAvailable: SpeechRecognizer.isOnDeviceRecognitionAvailable 的真实返回，
+     *   仅表示系统能力，不代表实测识别成功。
+     */
+    data class SystemVoiceDiagnostics(
+        val services: List<ResolveInfo>,
+        val defaultService: ComponentName?,
+        val onDeviceAvailable: Boolean,
+    )
+
+    fun readDiagnostics(context: Context): SystemVoiceDiagnostics {
+        val appContext = context.applicationContext
+        val configured = Settings.Secure.getString(
+            appContext.contentResolver,
+            VOICE_RECOGNITION_SERVICE,
+        )?.let(ComponentName::unflattenFromString)
+        val services = runCatching {
+            appContext.packageManager.queryIntentServices(
+                Intent(RecognitionService.SERVICE_INTERFACE),
+                PackageManager.ResolveInfoFlags.of(PackageManager.MATCH_ALL.toLong()),
+            )
+        }.getOrDefault(emptyList())
+        val onDevice = runCatching {
+            SpeechRecognizer.isOnDeviceRecognitionAvailable(appContext)
+        }.getOrDefault(false)
+        return SystemVoiceDiagnostics(services, configured, onDevice)
+    }
+
+    fun resolveServiceLabel(context: Context, info: ResolveInfo): String {
+        val pm = context.packageManager
+        val appLabel = runCatching { info.loadLabel(pm).toString() }.getOrNull().orEmpty()
+        val service = info.serviceInfo
+        val title = appLabel.ifBlank { service?.name.orEmpty() }
+        val pkg = service?.packageName.orEmpty()
+        return if (pkg.isBlank()) title else "$title ($pkg)"
+    }
 }

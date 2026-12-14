@@ -15,18 +15,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Autorenew
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.Error
-import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -39,6 +33,13 @@ import io.github.mangi.eta.ui.markdown.MarkdownStyle
 import kotlin.math.roundToInt
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.Cycle
+import top.yukonga.miuix.kmp.icon.symbol.Error2
+import top.yukonga.miuix.kmp.icon.symbol.Ok
+import top.yukonga.miuix.kmp.icon.symbol.Schedule
+import top.yukonga.miuix.kmp.symbol.VariableSymbol
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -69,7 +70,7 @@ internal fun EtaTaskStatusCard(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
-                imageVector = spec.status.icon,
+                painter = rememberSymbolPainter(spec.status.icon),
                 contentDescription = null,
                 modifier = Modifier.size(16.dp),
                 tint = accent,
@@ -180,7 +181,7 @@ private fun TaskStepRow(step: TaskStepSpec, style: MarkdownStyle) {
         verticalAlignment = Alignment.Top,
     ) {
         Icon(
-            imageVector = step.state.icon,
+            painter = rememberSymbolPainter(step.state.icon),
             contentDescription = null,
             modifier = Modifier.padding(top = 2.dp).size(14.dp),
             tint = accent,
@@ -209,12 +210,12 @@ private fun TaskStepRow(step: TaskStepSpec, style: MarkdownStyle) {
     }
 }
 
-private val TaskStepState.icon: ImageVector
+private val TaskStepState.icon: VariableSymbol
     get() = when (this) {
-        TaskStepState.Pending -> Icons.Rounded.Schedule
-        TaskStepState.Running -> Icons.Rounded.Autorenew
-        TaskStepState.Completed -> Icons.Rounded.CheckCircle
-        TaskStepState.Failed -> Icons.Rounded.Error
+        TaskStepState.Pending -> MiuixIcons.Symbol.Schedule
+        TaskStepState.Running -> MiuixIcons.Symbol.Cycle
+        TaskStepState.Completed -> MiuixIcons.Symbol.Ok
+        TaskStepState.Failed -> MiuixIcons.Symbol.Error2
     }
 
 private val TaskStepState.labelRes: Int

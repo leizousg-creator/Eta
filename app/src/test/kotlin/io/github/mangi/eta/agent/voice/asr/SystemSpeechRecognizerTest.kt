@@ -5,13 +5,13 @@ import android.content.ComponentName
 import android.content.pm.ApplicationInfo
 import android.content.pm.ResolveInfo
 import android.content.pm.ServiceInfo
-import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import io.github.mangi.eta.agent.voice.EtaRecognitionService
+import org.junit.Assert.assertEquals
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class)
@@ -60,10 +60,27 @@ class SystemSpeechRecognizerTest {
             SystemSpeechRecognizer.selectExternalService(
                 listOf(
                     service("third.party", "Hidden", exported = false),
-                    service("io.github.mangi.eta", "EtaRecognitionService", permission = "android.permission.BIND_SPEECH_RECOGNITION_SERVICE"),
+                    service("io.github.mangi.eta", "EtaRecognitionService", permission = SystemSpeechRecognizer.BIND_RECOGNITION_SERVICE),
                 ),
                 "io.github.mangi.eta",
                 configured,
+            ),
+        )
+    }
+
+    @Test fun bindRecognitionServiceConstantMatchesPlatformValue() {
+        // vivo Android 15 framework 与 AOSP 一致：识别服务绑定权限为 BIND_RECOGNITION_SERVICE。
+        assertEquals("android.permission.BIND_RECOGNITION_SERVICE", SystemSpeechRecognizer.BIND_RECOGNITION_SERVICE)
+    }
+
+    @Test fun serviceWithOfficialBindPermissionIsSelectedWhenUnconfigured() {
+        val component = ComponentName("com.vivo.ai.copilot", "CopilotRecognitionService")
+        assertEquals(
+            component,
+            SystemSpeechRecognizer.selectExternalService(
+                listOf(service(component.packageName, component.className, permission = SystemSpeechRecognizer.BIND_RECOGNITION_SERVICE)),
+                "io.github.mangi.eta",
+                null,
             ),
         )
     }

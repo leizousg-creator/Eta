@@ -1,6 +1,5 @@
 package io.github.mangi.eta.agent.approval
 
-import io.github.mangi.eta.agent.model.AgentSensitiveToolPolicy
 import io.github.mangi.eta.data.model.AgentApprovalMode
 import io.github.mangi.eta.data.model.AgentApprovalSettings
 

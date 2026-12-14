@@ -27,7 +27,7 @@ internal class AgentModelRetry(
         val policy = AgentRetryPolicy.settings()
         while (true) {
             controller.throwIfCancelled()
-            onEvent(AgentEvent.RoundStarted(round, request.messages.length()))
+            onEvent(AgentEvent.RoundStarted(round, request.messages.size))
             var hostedToolStarted = false
             var callbackFailed = false
             try {
@@ -57,7 +57,7 @@ internal class AgentModelRetry(
                     )
                 }
                 retries += 1
-                val delayMs = policy.baseDelayMs.toLong() shl (retries - 1)
+                val delayMs = minOf(policy.baseDelayMs.toLong() shl (retries - 1), MAX_DELAY_MS)
                 onEvent(AgentEvent.ModelRetryScheduled(round, retries, policy.maxRetries, delayMs.toInt(), classified.code))
                 waitBeforeRetry(controller, delayMs)
                 controller.throwIfCancelled()
@@ -68,4 +68,9 @@ internal class AgentModelRetry(
         }
     }
 
+    companion object {
+        internal const val MAX_RETRIES = 8
+        private const val BASE_DELAY_MS = 2_000L
+        private const val MAX_DELAY_MS = 30_000L
+    }
 }
