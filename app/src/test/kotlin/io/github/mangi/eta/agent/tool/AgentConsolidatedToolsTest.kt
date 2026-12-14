@@ -379,7 +379,8 @@ class AgentConsolidatedToolsTest {
             capabilities = AgentToolCapabilities(rootAvailable = true, lsposedAvailable = true),
         )
         val names = full.toolNames()
-        assertEquals(55, names.size)
+        // ETA-FORK: 本地多一个 browser_devtools（上游 4.0.1 为 55，提示词包工具单测不注入）。
+        assertEquals(56, names.size)
         assertTrue(
             setOf(
                 "device_info", "device_control",

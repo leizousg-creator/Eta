@@ -1634,7 +1634,6 @@
 <string name="ui_permissions_and_status_35f368">權限與狀態</string>
 <string name="ui_deep_thinking_enabled_by_default_c032d6">預設啟用思考</string>
 <string name="state_ui_used_to_understand_the_location_of_mobile_phones_af52e9">用於按需理解手機所在位置</string>
-<string name="route_mcp_servers">MCP 伺服器</string>
 <string name="subagent_settings_group_builtin">內建 Subagent</string>
 <string name="subagent_settings_group_custom">自訂 Subagent</string>
 <string name="subagent_settings_empty_title">暫無自訂 Subagent</string>
