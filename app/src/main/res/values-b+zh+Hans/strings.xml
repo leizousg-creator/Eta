@@ -1734,23 +1734,4 @@
   <string name="compaction_sheet_summary_tokens">摘要 %1$s tok</string>
   <string name="compaction_sheet_empty_legacy">该条历史压缩记录未保存摘要正文。</string>
   <string name="compaction_sheet_footer_note">此摘要已替代较早对话继续发送给模型；原始历史仍保存在本机，可按需检索。</string>
-<string name="ui_permissions_and_status_35f368">权限与状态</string>
-<string name="ui_deep_thinking_enabled_by_default_c032d6">默认启用思考</string>
-<string name="state_ui_used_to_understand_the_location_of_mobile_phones_af52e9">用于按需理解手机所在位置</string>
-<string name="subagent_settings_group_builtin">内置 Subagent</string>
-<string name="subagent_settings_group_custom">自定义 Subagent</string>
-<string name="subagent_settings_empty_title">暂无自定义 Subagent</string>
-<string name="subagent_settings_empty_summary">可在对话中让 Eta 创建，或点击右上角 + 新建</string>
-<string name="subagent_settings_create">新建 Subagent</string>
-<string name="subagent_settings_edit">编辑 Subagent</string>
-<string name="subagent_settings_field_name">名称（如 bill-analyzer）</string>
-<string name="subagent_settings_field_description">简介</string>
-<string name="subagent_settings_field_when_to_use">适用时机（可选）</string>
-<string name="subagent_settings_field_tools">可用工具（可选，逗号分隔）</string>
-<string name="subagent_settings_field_prompt">角色指令</string>
-<string name="subagent_settings_tools_label">可用工具</string>
-<string name="subagent_settings_save_failed">保存失败</string>
-<string name="subagent_settings_name_exists">已存在名为「%1$s」的自定义 Subagent，请换用其他名称</string>
-<string name="subagent_settings_delete_title">删除 Subagent</string>
-<string name="subagent_settings_delete_confirm">确定删除自定义 Subagent「%1$s」？对应的 agents/%1$s.md 文件将被移除，此操作无法撤销。</string>
 </resources>
