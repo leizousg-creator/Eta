@@ -449,6 +449,8 @@ internal class AgentRuntimeOverlayHost(
      */
     fun showScreenReadGlow() {
         if (glowView != null) return
+        // 与常驻舞台一致：无障碍覆盖层免权限，普通应用覆盖层必须先有悬浮窗权限。
+        if (AgentAccessibilityService.current() == null && !Settings.canDrawOverlays(serviceContext)) return
         val wm = windowManager
             ?: (overlayContext().getSystemService(Context.WINDOW_SERVICE) as? WindowManager)
             ?: return
