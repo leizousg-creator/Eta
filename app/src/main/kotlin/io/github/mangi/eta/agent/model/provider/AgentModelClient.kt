@@ -33,7 +33,9 @@ import io.github.mangi.eta.agent.model.AgentContextSnapshot
 import io.github.mangi.eta.agent.model.AgentConversationCodec
 import io.github.mangi.eta.agent.model.AgentLoop
 import io.github.mangi.eta.agent.model.AgentMessage
+import io.github.mangi.eta.agent.model.AgentLoopGuard
 import io.github.mangi.eta.agent.model.AgentPromptBuilder
+import io.github.mangi.eta.agent.model.AgentToolProfile
 import io.github.mangi.eta.agent.model.AgentToolBatchRecovery
 import io.github.mangi.eta.agent.model.AgentToolDefinition
 import io.github.mangi.eta.agent.model.AssistantScreenContextProjection
@@ -74,6 +76,7 @@ internal object AgentModelClient {
                     reasoningEffort = effort,
                     autoCompactionEnabled = Prefs.isEnabled(Prefs.Keys.AGENT_AUTO_COMPACTION_ENABLED),
                     subagentTools = Prefs.isEnabled(Prefs.Keys.AGENT_SUBAGENT_ENABLED),
+                    toolProfile = Prefs.toolProfile().wireValue,
                 )
             }
         }
@@ -132,6 +135,8 @@ internal object AgentModelClient {
         toolFilter: ((JSONArray) -> JSONArray)? = null,
         maxRounds: Int? = null,
         repeatToolBreakerEnabled: Boolean = false,
+        toolProfile: AgentToolProfile? = null,
+        enableLoopGuard: Boolean = true,
         subagentsDigestProvider: (() -> String)? = null,
         onForkHistoryProviderReady: ((() -> List<ConversationMessage>) -> Unit)? = null,
         onContextSnapshot: (AgentContextSnapshot) -> Unit = {},
@@ -140,6 +145,7 @@ internal object AgentModelClient {
     ): ModelResponse.Text {
         config.validate()
         val initialCapabilities = capabilitiesProvider()
+        val effectiveProfile = toolProfile ?: config.effectiveToolProfile
         fun toolsFor(capabilities: AgentToolCapabilities): List<AgentToolDefinition> {
             if (rewriteReply) return emptyList()
             val tools = AgentToolCatalog.build(
@@ -160,7 +166,9 @@ internal object AgentModelClient {
                 tools.put(additionalTools.opt(index))
             }
             val filtered = toolFilter?.invoke(tools) ?: tools
-            return AgentToolDefinition.fromJsonArray(filtered)
+            val effectiveProfile = toolProfile ?: config.effectiveToolProfile
+            return AgentToolDefinition.fromJsonArray(effectiveProfile.filterTools(filtered))
+                .filter { effectiveProfile.isToolAllowed(it.name) }
         }
         val tools = toolsFor(initialCapabilities)
         val initialVisibleToolNames = if (rewriteReply) emptySet() else tools.mapTo(mutableSetOf()) { it.name }
@@ -174,6 +182,7 @@ internal object AgentModelClient {
             extraSystemContext = extraSystemContext,
             deviceProfile = deviceProfile,
             visibleToolNames = initialVisibleToolNames,
+            toolProfile = effectiveProfile,
         )
         val messages = buildList {
             addAll(initialSystemMessages)
@@ -230,6 +239,7 @@ internal object AgentModelClient {
                     extraSystemContext,
                     deviceProfile = deviceProfile,
                     visibleToolNames = visibleNames,
+                    toolProfile = effectiveProfile,
                 )
                 for (index in systemMessages.indices) {
                     if (index < systemCount) messages[index] = systemMessages[index]
@@ -280,6 +290,7 @@ internal object AgentModelClient {
             toolsForRound = ::toolsForRound,
             maxRounds = maxRounds,
             repeatToolBreakerEnabled = repeatToolBreakerEnabled,
+            loopGuard = if (enableLoopGuard && !rewriteReply && !compactOnly) AgentLoopGuard() else null,
             subagentsDigestProvider = subagentsDigestProvider,
         )
         onForkHistoryProviderReady?.invoke(loop::completedHistoryForFork)
@@ -408,7 +419,11 @@ internal object AgentModelClient {
         val autoCompactionEnabled: Boolean = Prefs.Keys.BOOLEAN_DEFAULTS.getValue(Prefs.Keys.AGENT_AUTO_COMPACTION_ENABLED),
         val subagentTools: Boolean = Prefs.Keys.BOOLEAN_DEFAULTS.getValue(Prefs.Keys.AGENT_SUBAGENT_ENABLED),
         val authMode: String = ProviderAuthModes.API_KEY,
+        val toolProfile: String = AgentToolProfile.ALL.wireValue,
     ) {
+        val effectiveToolProfile: AgentToolProfile
+            get() = AgentToolProfile.fromWireValue(toolProfile)
+
         val usesHostedWebSearch: Boolean
             get() = hostedWebSearchEnabled && when (providerType) {
                 ProviderTypes.OPENAI_COMPATIBLE -> openAiEndpointMode == OpenAiEndpointMode.RESPONSES

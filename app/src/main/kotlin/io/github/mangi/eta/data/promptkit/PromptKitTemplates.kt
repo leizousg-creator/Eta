@@ -136,6 +136,12 @@ internal object PromptKitTemplates {
             summary = "只读调研 → 决策完备计划 → 分步执行；证据优先、目标不缩水",
             assetName = "promptkit-presets/v6-codex.md",
         ),
+        PromptKitTemplate(
+            id = "two-phase",
+            name = "两阶段编排",
+            summary = "主对话只读规划与验收，子智能体隔离执行，长日志不污染主对话",
+            assetName = "promptkit-presets/two-phase.md",
+        ),
     )
 
     fun find(id: String): PromptKitTemplate? = all.firstOrNull { it.id == id }

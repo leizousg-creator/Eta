@@ -52,6 +52,8 @@ internal object Prefs {
         /** 官方行为是浮窗只跟随手机操作权；打开后普通对话/工具任务也常驻悬浮窗。 */
         const val AGENT_OVERLAY_ALWAYS_VISIBLE = "agent_overlay_always_visible"
         const val AGENT_RUNTIME_CONFIG_JSON = "agent_runtime_config_json"
+        /** 工作模式（AgentToolProfile wireValue）：all / focus_dev / pure_chat。 */
+        const val AGENT_TOOL_PROFILE = "agent_tool_profile"
         const val AGENT_DISABLED_TOOLS_JSON = "agent_disabled_tools_json"
 
         /** 全部布尔开关及其默认值。 */
@@ -136,6 +138,19 @@ internal object Prefs {
     fun getString(key: String): String {
         return remote?.getString(key, "") ?: ""
     }
+
+    /** 当前工作模式（会话级工具档位）；本地 Agent 配置优先，缺省为全能。 */
+    fun toolProfile(
+        preferences: SharedPreferences? = localAgent ?: remote,
+    ): io.github.mangi.eta.agent.model.AgentToolProfile {
+        val raw = runCatching { preferences?.getString(Keys.AGENT_TOOL_PROFILE, null) }.getOrNull()
+        return io.github.mangi.eta.agent.model.AgentToolProfile.fromWireValue(raw)
+    }
+
+    fun putToolProfile(preferences: SharedPreferences?, profile: io.github.mangi.eta.agent.model.AgentToolProfile): Boolean =
+        runCatching {
+            preferences?.edit()?.putString(Keys.AGENT_TOOL_PROFILE, profile.wireValue)?.commit() == true
+        }.getOrDefault(false)
 
     fun defaultReasoningEffort(
         preferences: SharedPreferences? = localAgent ?: remote,

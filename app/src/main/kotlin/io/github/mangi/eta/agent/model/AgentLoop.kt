@@ -58,6 +58,7 @@ internal class AgentLoop(
     initialSupplementIndex: Int = 0,
     private val maxRounds: Int? = null,
     private val repeatToolBreakerEnabled: Boolean = false,
+    private val loopGuard: AgentLoopGuard? = null,
     subagentsDigestProvider: (() -> String)? = null,
 ) {
     data class Result(
@@ -379,12 +380,56 @@ internal class AgentLoop(
                 }
 
                 val outcomes = executeToolBatch(round, toolCalls, providerResponse.stopReason)
-                outcomes.forEach { outcome ->
+                val guardDecision = if (loopGuard != null && purpose == ProviderRequestPurpose.CHAT) {
+                    loopGuard.onToolBatchCompleted(
+                        round = round,
+                        observations = outcomes.map { AgentLoopGuard.observeToolOutcome(it.call, it.result) },
+                    )
+                } else {
+                    null
+                }
+                outcomes.forEachIndexed { index, outcome ->
                     collectLocalWebSources(outcome)
-                    appendMessage(AgentMessage.toolResult(outcome.call, outcome.result))
+                    val toolResultMessage = AgentMessage.toolResult(outcome.call, outcome.result)
+                    val softReminder = if (
+                        guardDecision is AgentLoopGuard.GuardDecision.SoftRemind &&
+                        index == outcomes.lastIndex
+                    ) {
+                        guardDecision.reminderText
+                    } else {
+                        null
+                    }
+                    if (softReminder != null) {
+                        // 软提醒只追加到模型请求的消息尾部以保住 KV Cache，不写入持久 transcript。
+                        messages.add(toolResultMessage.copy(content = toolResultMessage.content + softReminder))
+                        transcript.add(toolResultMessage)
+                    } else {
+                        appendMessage(toolResultMessage)
+                    }
                 }
                 publishTranscript()
                 appendToolImages(round, outcomes)
+
+                if (guardDecision is AgentLoopGuard.GuardDecision.HardStop) {
+                    val summary = guardDecision.userSummary
+                    // 守卫熔断：写入纯文本诊断摘要并正常收束本轮，等用户决定继续/汇总/停止。
+                    appendMessage(
+                        AgentMessage.assistant(
+                            content = summary,
+                            messageId = "assistant-$operationId-guard-$round",
+                        ),
+                    )
+                    publishTranscript()
+                    if (purpose.allowsTools) context.compact(final = true)
+                    val allSources = CitationFormatter.merge(retainedTurnSources + fetchedWebSources, searchedWebSources)
+                    onEvent(AgentEvent.RunFinished(round = round, contentChars = summary.length))
+                    return Result(
+                        content = summary,
+                        reasoningContent = reasoningSnapshot(),
+                        stopReason = SubagentActivitySnapshot.STOP_COMPLETED,
+                        sources = allSources,
+                    )
+                }
 
                 if (repeatToolBreakerEnabled) {
                     val signature = toolBatchSignature(toolCalls)

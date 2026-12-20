@@ -259,16 +259,17 @@ internal class AgentTraceFormatter {
             val environment = if (hasEnvironment) arguments.optString("environment", "android").terminalEnvironmentLabel() else null
             val identity = arguments.optString("identity")
                 .takeIf { it == "root" || it == "user" }
-            // 带上命令的第一个词：光看「终端 · 执行 · Android」不知道在跑什么，
-            // 「终端 · 执行 · ls」才有信息量。
-            val commandWord = arguments.optString("command").trim()
-                .lineSequence().firstOrNull().orEmpty()
-                .substringBefore(' ').trim()
-                .takeIf { it.isNotEmpty() && it.length <= 12 && !it.startsWith("-") }
+            // 常见命令先翻译成脱敏的中文意图（如「搜索文件内容」），避免主界面只看到
+            // 「终端 · 执行 · ls」这类底层命令；不认识的命令退回第一个词。
+            val rawCommand = arguments.optString("command").trim()
+            val commandLabel = TerminalCommandSemanticFormatter.describe(rawCommand)
+                ?: rawCommand.lineSequence().firstOrNull().orEmpty()
+                    .substringBefore(' ').trim()
+                    .takeIf { it.isNotEmpty() && it.length <= 12 && !it.startsWith("-") }
             buildList {
                 add(terminalLabel(toolName))
                 add(action)
-                commandWord?.let(::add)
+                commandLabel?.let(::add)
                 environment?.let(::add)
                 identity?.let(::add)
                 if (arguments.optBoolean("async", false)) {

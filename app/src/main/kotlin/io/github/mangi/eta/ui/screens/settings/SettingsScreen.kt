@@ -234,11 +234,17 @@ private fun SettingsPageContent(
     var savedDefaultEffort by remember(agentPrefs) {
         mutableStateOf(Prefs.defaultReasoningEffort(agentPrefs))
     }
+    // 工作模式（会话级工具档位）：全能 / 开发 / 纯聊，写本地 Agent 配置并随运行请求下发。
+    var savedToolProfile by remember(agentPrefs) {
+        mutableStateOf(Prefs.toolProfile(agentPrefs))
+    }
     DisposableEffect(agentPrefs) {
         val targetPrefs = agentPrefs ?: return@DisposableEffect onDispose {}
         val listener = SharedPreferences.OnSharedPreferenceChangeListener { changedPrefs, key ->
             if (key == Prefs.Keys.AGENT_DEFAULT_REASONING_EFFORT) {
                 savedDefaultEffort = Prefs.defaultReasoningEffort(changedPrefs)
+            } else if (key == Prefs.Keys.AGENT_TOOL_PROFILE) {
+                savedToolProfile = Prefs.toolProfile(changedPrefs)
             }
         }
         targetPrefs.registerOnSharedPreferenceChangeListener(listener)
@@ -267,6 +273,27 @@ private fun SettingsPageContent(
         }
     }
     val defaultEffortTitle = stringResource(R.string.settings_default_reasoning_effort)
+    val workModeOptions = io.github.mangi.eta.agent.model.AgentToolProfile.entries
+    val workModeLabels = listOf(
+        stringResource(R.string.work_mode_all),
+        stringResource(R.string.work_mode_focus_dev),
+        stringResource(R.string.work_mode_pure_chat),
+    )
+    val selectedWorkModeIndex = workModeOptions.indexOf(savedToolProfile).coerceAtLeast(0)
+    val onWorkModeSelect: (Int) -> Unit = { index ->
+        val chosen = workModeOptions.getOrNull(index)
+        if (chosen != null && chosen != savedToolProfile) {
+            if (Prefs.putToolProfile(agentPrefs, chosen)) {
+                savedToolProfile = chosen
+            } else {
+                Toast.makeText(
+                    context.applicationContext,
+                    context.getString(R.string.settings_write_failed),
+                    Toast.LENGTH_SHORT,
+                ).show()
+            }
+        }
+    }
     val defaultEffortUnsupported = stringResource(R.string.conversation_title_settings_reasoning_unsupported)
     val defaultEffortEnabled = agentPrefs != null && effortOptions.size > 1
     var powerAssistantTarget by remember(prefs) {
@@ -453,6 +480,14 @@ private fun SettingsPageContent(
                         enabled = false,
                     )
                 }
+                GlassDropdownPreference(
+                    title = stringResource(R.string.settings_work_mode),
+                    items = workModeLabels,
+                    selectedIndex = selectedWorkModeIndex,
+                    backdrop = currentGlassOverlayBackdrop(),
+                    enabled = agentPrefs != null,
+                    onSelectedIndexChange = onWorkModeSelect,
+                )
             }
         }
 

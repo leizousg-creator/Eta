@@ -361,6 +361,7 @@ internal object RuntimeConfigRepository {
             reasoningCapabilities = reasoningCapabilities,
             customHeaders = provider.customHeaders + model.customHeaders,
             customBody = provider.customBody + model.customBody,
+            toolProfile = Prefs.toolProfile().wireValue,
         )
     }
 

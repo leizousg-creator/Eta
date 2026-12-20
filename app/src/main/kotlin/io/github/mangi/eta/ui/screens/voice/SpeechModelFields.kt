@@ -33,7 +33,7 @@ internal fun SpeechAsrModelRow(store: SpeechSettingsStore) {
         AsrProvider.DOUBAO -> settings.doubaoAsr.resourceId
         AsrProvider.MIMO -> settings.mimoAsr.model
         AsrProvider.OPENAI_COMPATIBLE -> settings.openaiAsr.model
-        AsrProvider.DEEPSEEK -> ""
+        AsrProvider.PHONE_NATIVE, AsrProvider.DEEPSEEK -> ""
     }
     val items = presets.map { preset ->
         DropdownItem(
@@ -109,7 +109,7 @@ internal fun SpeechTtsModelRow(store: SpeechSettingsStore) {
         TtsProvider.MINIMAX -> settings.minimaxTts.model
         TtsProvider.MIMO -> settings.mimoTts.model
         TtsProvider.OPENAI_COMPATIBLE -> settings.openaiTts.model
-        TtsProvider.NONE, TtsProvider.DEEPSEEK -> ""
+        TtsProvider.NONE, TtsProvider.PHONE_NATIVE, TtsProvider.DEEPSEEK -> ""
     }
     val items = presets.map { preset ->
         DropdownItem(
