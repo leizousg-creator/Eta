@@ -61,6 +61,7 @@ internal fun validateSpeechSettings(
     if (synthesis) {
         val resolved = SpeechModelCatalog.resolveTts(settings)
         when (settings.tts) {
+            TtsProvider.PHONE_NATIVE -> Unit
             TtsProvider.NONE -> throw SpeechFailure(
                 SpeechErrorCode.CONFIGURATION,
                 AppStrings.get(R.string.voice_i18n_config_tts_required, "请先在设置中配置语音播报"),
@@ -145,6 +146,7 @@ internal fun validateSpeechSettings(
     } else {
         val resolved = SpeechModelCatalog.resolveAsr(settings)
         when (settings.asr) {
+            AsrProvider.PHONE_NATIVE -> Unit
             AsrProvider.MIMO -> {
                 required(secrets.mimoAsr, R.string.voice_i18n_field_mimo_asr_api_key, "MiMo 识别 API Key")
                 required(resolved.modelId, R.string.voice_i18n_field_asr_model, "识别模型")

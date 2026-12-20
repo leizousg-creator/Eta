@@ -395,4 +395,32 @@ class SpeechPlaybackTest {
         override fun drained(): Boolean { check(finished); return true }
         override fun close() { closed = true }
     }
+
+    @Test fun phoneNativePlaybackUsesSystemEngineAndSkipsCloudSynthesis() {
+        var playedChunks: List<String>? = null
+        val nativePlayback = SpeechPlaybackController(
+            context,
+            scope,
+            streamSynthesize = null,
+            synthesize = { _, _, _, _ -> error("手机原生播报不应调用云端合成") },
+            createOutput = { error("手机原生播报不应创建 PCM 播放器") },
+            playSystem = { _, _, chunks, onFirstAudio ->
+                playedChunks = chunks
+                onFirstAudio()
+            },
+        )
+        try {
+            nativePlayback.speak("native", "回答正文", SpeechSettings(tts = TtsProvider.PHONE_NATIVE), SpeechCredentials())
+            val deadline = System.nanoTime() + 3_000_000_000
+            while (playedChunks == null && System.nanoTime() < deadline) {
+                shadowOf(Looper.getMainLooper()).idle()
+                Thread.sleep(1)
+            }
+            assertEquals(listOf("回答正文"), playedChunks)
+            assertNull(nativePlayback.state.value.error)
+            assertNull(nativePlayback.state.value.messageId)
+        } finally {
+            nativePlayback.stop()
+        }
+    }
 }

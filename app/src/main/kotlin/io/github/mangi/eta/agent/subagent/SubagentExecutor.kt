@@ -327,6 +327,8 @@ internal class SubagentExecutor(
                 toolFilter = parentToolFilter,
                 maxRounds = settings.effectiveMaxSteps,
                 repeatToolBreakerEnabled = true,
+                toolProfile = io.github.mangi.eta.agent.model.AgentToolProfile.ALL,
+                enableLoopGuard = false,
                 onEvent = { childEvent ->
                     val force = tracker.onChildEvent(childEvent)
                     publishSnapshot(force = force)

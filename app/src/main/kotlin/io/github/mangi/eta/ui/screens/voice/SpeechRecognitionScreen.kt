@@ -51,6 +51,7 @@ internal fun SpeechRecognitionScreen(onBack: () -> Unit, onOpenOss: () -> Unit) 
     val capabilities = SpeechModelCatalog.asrCapabilities(settings.asr)
     val asrLabels = AsrProvider.entries.map { it.label() }
     val asrNoteRes = when (settings.asr) {
+        AsrProvider.PHONE_NATIVE -> R.string.speech_asr_note_system
         AsrProvider.QWEN_REALTIME, AsrProvider.DOUBAO -> R.string.speech_asr_note_streaming
         AsrProvider.QWEN_FLASH -> R.string.speech_asr_note_flash
         AsrProvider.QWEN_FILE -> R.string.speech_asr_note_file

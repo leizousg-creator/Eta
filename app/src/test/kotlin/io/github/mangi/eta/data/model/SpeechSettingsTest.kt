@@ -293,4 +293,27 @@ class SpeechSettingsTest {
             )
         }
     }
+
+    @Test fun phoneNativeSpeechNeedsNoCredentialsAndRoundTripsSystemTtsConfig() {
+        validateSpeechSettings(SpeechSettings(asr = AsrProvider.PHONE_NATIVE), SpeechCredentials(), synthesis = false)
+        validateSpeechSettings(SpeechSettings(tts = TtsProvider.PHONE_NATIVE), SpeechCredentials(), synthesis = true)
+        val config = SpeechSettings(
+            tts = TtsProvider.PHONE_NATIVE,
+            systemTts = SystemTtsConfig(speechRate = 1.25f, pitch = 0.75f),
+        )
+        val decoded = json.decodeFromString<SpeechSettings>(json.encodeToString(SpeechSettings.serializer(), config))
+        assertEquals(TtsProvider.PHONE_NATIVE, decoded.tts)
+        assertEquals(1.25f, decoded.systemTts.speechRate, 0.001f)
+        assertEquals(0.75f, decoded.systemTts.pitch, 0.001f)
+        // 旧的 "SYSTEM" 枚举值仍应回落到默认云端服务，而不是被当成新的手机原生通道。
+        val legacy = json.decodeFromString<SpeechSettings>("{\"asr\":\"SYSTEM\"}")
+        assertEquals(AsrProvider.QWEN_REALTIME, legacy.asr)
+    }
+
+    @Test fun systemTtsChunksRespectMaxLengthAndDropBlanks() {
+        val long = "甲".repeat(300)
+        val chunks = io.github.mangi.eta.agent.voice.tts.splitForSystemTts(listOf("  ", long, "短句"), maxLength = 256)
+        assertEquals(listOf(256, 44, 2), chunks.map { it.length })
+        assertEquals("短句", chunks.last())
+    }
 }

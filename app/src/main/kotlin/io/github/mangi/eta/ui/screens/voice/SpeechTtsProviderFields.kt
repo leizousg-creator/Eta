@@ -1,5 +1,6 @@
 package io.github.mangi.eta.ui.screens.voice
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
 import io.github.mangi.eta.R
@@ -144,5 +145,43 @@ internal fun SpeechDeliveryFields(store: SpeechSettingsStore, resolved: Resolved
             checked = config.filterMarkdown,
             onCheckedChange = onToggle,
         )
+    }
+}
+
+
+/** 手机原生语音播报：只调系统 TTS 语速/音调，无需任何云端凭据。 */
+@Composable
+internal fun SystemTtsDeliveryFields(store: SpeechSettingsStore) {
+    val settings = store.settings
+    val config = settings.systemTts
+    val speeds = listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f).plus(config.speechRate).distinct().sorted()
+    val pitches = listOf(0.75f, 1.0f, 1.25f).plus(config.pitch).distinct().sorted()
+    fun label(value: Float): String = "${value.toString().removeSuffix(".0")}×"
+    Column {
+        SpeechGroupCard(title = stringResource(R.string.speech_group_voice)) {
+            GlassDropdownPreference(
+                title = stringResource(R.string.speech_speed),
+                items = speeds.map(::label),
+                selectedIndex = speeds.indexOf(config.speechRate),
+                backdrop = currentGlassOverlayBackdrop(),
+                onSelectedIndexChange = { index ->
+                    speeds.getOrNull(index)?.let {
+                        store.edit(settings.copy(systemTts = config.copy(speechRate = it)))
+                    }
+                },
+            )
+            GlassDropdownPreference(
+                title = stringResource(R.string.speech_pitch),
+                items = pitches.map(::label),
+                selectedIndex = pitches.indexOf(config.pitch),
+                backdrop = currentGlassOverlayBackdrop(),
+                onSelectedIndexChange = { index ->
+                    pitches.getOrNull(index)?.let {
+                        store.edit(settings.copy(systemTts = config.copy(pitch = it)))
+                    }
+                },
+            )
+        }
+        SpeechNote(stringResource(R.string.speech_system_tts_delivery_note))
     }
 }

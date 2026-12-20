@@ -31,6 +31,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 @Composable
 internal fun AsrProvider.label(): String = stringResource(
     when (this) {
+        AsrProvider.PHONE_NATIVE -> R.string.speech_asr_system
         AsrProvider.QWEN_REALTIME -> R.string.speech_asr_qwen_realtime
         AsrProvider.QWEN_FLASH -> R.string.speech_asr_qwen_flash
         AsrProvider.QWEN_FILE -> R.string.speech_asr_qwen_file
@@ -44,6 +45,7 @@ internal fun AsrProvider.label(): String = stringResource(
 @Composable
 internal fun TtsProvider.label(): String = stringResource(
     when (this) {
+        TtsProvider.PHONE_NATIVE -> R.string.speech_tts_system
         TtsProvider.NONE -> R.string.speech_tts_none
         TtsProvider.QWEN -> R.string.speech_tts_qwen
         TtsProvider.DOUBAO -> R.string.speech_tts_doubao

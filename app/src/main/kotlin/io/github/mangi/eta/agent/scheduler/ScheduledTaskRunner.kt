@@ -558,6 +558,8 @@ internal object ScheduledTaskRunner {
             deviceSensitiveReadTools = globalDeviceSensitiveReadTools && task.capabilities.deviceReadTools,
             deviceSensitiveActionTools = globalDeviceSensitiveActionTools && task.capabilities.deviceActionTools,
             subagentTools = globalSubagentTools,
+            // 定时任务不属于任何会话工作模式，始终使用完整工具档位（仍受上面的任务能力裁剪）。
+            toolProfile = io.github.mangi.eta.agent.model.AgentToolProfile.ALL.wireValue,
         )
     }
 

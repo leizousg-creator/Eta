@@ -384,6 +384,10 @@ internal object SpeechModelCatalog {
     fun ttsPresets(provider: TtsProvider): List<TtsModelPreset> = ttsPresetsByProvider[provider].orEmpty()
 
     fun asrCapabilities(provider: AsrProvider): AsrCapabilities = when (provider) {
+        AsrProvider.PHONE_NATIVE -> AsrCapabilities(
+            streaming = true,
+            supportsModelSelection = false,
+        )
         AsrProvider.QWEN_REALTIME -> AsrCapabilities(
             streaming = true,
             supportsModelSelection = true,
@@ -436,6 +440,7 @@ internal object SpeechModelCatalog {
         val capabilities = asrCapabilities(settings.asr)
         val presets = asrPresets(settings.asr)
         return when (settings.asr) {
+            AsrProvider.PHONE_NATIVE -> ResolvedAsrModel(settings.asr, null, "", null, capabilities)
             AsrProvider.QWEN_REALTIME -> {
                 val id = settings.qwenAsr.model.trim().ifEmpty { DEFAULT_QWEN_ASR_REALTIME_MODEL }
                 ResolvedAsrModel(settings.asr, presets.firstOrNull { it.id == id }, id, null, capabilities)
@@ -470,6 +475,15 @@ internal object SpeechModelCatalog {
         return when (settings.tts) {
             TtsProvider.NONE -> ResolvedTtsModel(
                 provider = TtsProvider.NONE,
+                preset = null,
+                modelId = "",
+                streamModelId = null,
+                subModelId = null,
+                voiceGroup = "",
+                capabilities = TtsCapabilities(supportsModelSelection = false, supportsSessionStream = false),
+            )
+            TtsProvider.PHONE_NATIVE -> ResolvedTtsModel(
+                provider = TtsProvider.PHONE_NATIVE,
                 preset = null,
                 modelId = "",
                 streamModelId = null,
@@ -618,6 +632,7 @@ internal object SpeechModelCatalog {
     ): SpeechSettings {
         val trimmed = modelId.trim()
         return when (settings.asr) {
+            AsrProvider.PHONE_NATIVE -> settings
             AsrProvider.QWEN_REALTIME -> settings.copy(qwenAsr = settings.qwenAsr.copy(model = trimmed))
             AsrProvider.QWEN_FLASH -> settings.copy(qwenAsr = settings.qwenAsr.copy(flashModel = trimmed))
             AsrProvider.QWEN_FILE -> settings.copy(qwenAsr = settings.qwenAsr.copy(fileModel = trimmed))
@@ -646,7 +661,7 @@ internal object SpeechModelCatalog {
         val before = resolveTts(settings)
         val trimmed = modelId.trim()
         val updated = when (settings.tts) {
-            TtsProvider.NONE, TtsProvider.DEEPSEEK -> settings
+            TtsProvider.NONE, TtsProvider.PHONE_NATIVE, TtsProvider.DEEPSEEK -> settings
             TtsProvider.QWEN -> settings.copy(
                 qwenTts = settings.qwenTts.copy(
                     model = trimmed,
@@ -676,7 +691,7 @@ internal object SpeechModelCatalog {
     }
 
     fun voiceFor(settings: SpeechSettings, provider: TtsProvider): String = when (provider) {
-        TtsProvider.NONE -> ""
+        TtsProvider.NONE, TtsProvider.PHONE_NATIVE -> ""
         TtsProvider.QWEN -> settings.qwenVoice
         TtsProvider.DOUBAO -> settings.doubaoVoice
         TtsProvider.GEMINI -> settings.geminiTts.voice
@@ -687,7 +702,7 @@ internal object SpeechModelCatalog {
     }
 
     fun withVoice(settings: SpeechSettings, provider: TtsProvider, voice: String): SpeechSettings = when (provider) {
-        TtsProvider.NONE -> settings
+        TtsProvider.NONE, TtsProvider.PHONE_NATIVE -> settings
         TtsProvider.QWEN -> settings.copy(qwenVoice = voice)
         TtsProvider.DOUBAO -> settings.copy(doubaoVoice = voice)
         TtsProvider.GEMINI -> settings.copy(geminiTts = settings.geminiTts.copy(voice = voice))

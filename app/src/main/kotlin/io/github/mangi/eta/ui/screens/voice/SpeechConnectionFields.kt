@@ -11,7 +11,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.res.stringResource
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.provider.Settings
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalContext
 import io.github.mangi.eta.R
+import io.github.mangi.eta.agent.voice.asr.SystemSpeechRecognizer
+import io.github.mangi.eta.agent.voice.tts.openSystemTtsSettings
 import io.github.mangi.eta.data.model.AsrProvider
 import io.github.mangi.eta.data.model.DoubaoSpeechConfig
 import io.github.mangi.eta.data.model.QwenSpeechConfig
@@ -33,6 +40,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 internal fun SpeechConnectionSection(store: SpeechSettingsStore, synthesis: Boolean) {
     if (!synthesis) {
         when (store.settings.asr) {
+            AsrProvider.PHONE_NATIVE -> SystemAsrConnectionSection()
             AsrProvider.MIMO -> MimoAsrConnectionSection(store)
             AsrProvider.DEEPSEEK -> DeepSeekAsrConnectionSection(store)
             AsrProvider.OPENAI_COMPATIBLE -> OpenAiAsrConnectionSection(store)
@@ -43,12 +51,75 @@ internal fun SpeechConnectionSection(store: SpeechSettingsStore, synthesis: Bool
     }
     when (store.settings.tts) {
         TtsProvider.NONE -> Unit
+        TtsProvider.PHONE_NATIVE -> SystemTtsConnectionSection()
         TtsProvider.QWEN, TtsProvider.DOUBAO -> QwenDoubaoConnectionSection(store, synthesis = true)
         TtsProvider.GEMINI -> GeminiConnectionSection(store)
         TtsProvider.MINIMAX -> MiniMaxConnectionSection(store)
         TtsProvider.MIMO -> MimoTtsConnectionSection(store)
         TtsProvider.DEEPSEEK -> DeepSeekTtsConnectionSection(store)
         TtsProvider.OPENAI_COMPATIBLE -> OpenAiTtsConnectionSection(store)
+    }
+}
+
+/** 手机原生语音识别：无需 API Key，只展示系统引擎状态与跳转系统语音输入设置入口。 */
+@Composable
+private fun SystemAsrConnectionSection() {
+    val context = LocalContext.current
+    val availability = remember(context.applicationContext) {
+        SystemSpeechRecognizer.inspectAvailability(context)
+    }
+    val statusSummary = when {
+        availability.available && !availability.serviceLabel.isNullOrBlank() ->
+            stringResource(R.string.speech_system_asr_detected_service, availability.serviceLabel)
+        availability.available && availability.onDeviceOnly ->
+            stringResource(R.string.speech_system_asr_detected_on_device)
+        else -> stringResource(R.string.speech_system_asr_not_detected)
+    }
+    Column {
+        SpeechGroupCard(title = stringResource(R.string.speech_system_service_status)) {
+            BasicComponent(
+                title = stringResource(R.string.speech_system_asr_status_title),
+                summary = statusSummary,
+            )
+            top.yukonga.miuix.kmp.preference.ArrowPreference(
+                title = stringResource(R.string.speech_system_asr_open_settings),
+                summary = stringResource(R.string.speech_system_asr_open_settings_summary),
+                onClick = {
+                    val candidates = listOf(
+                        Intent(Settings.ACTION_INPUT_METHOD_SETTINGS),
+                        Intent(Settings.ACTION_SETTINGS),
+                    )
+                    for (intent in candidates) {
+                        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        try {
+                            context.startActivity(intent)
+                            break
+                        } catch (_: ActivityNotFoundException) {
+                            continue
+                        } catch (_: SecurityException) {
+                            continue
+                        }
+                    }
+                },
+            )
+        }
+        SpeechNote(stringResource(R.string.speech_system_asr_connection_note))
+    }
+}
+
+/** 手机原生语音播报：只需跳系统文字转语音设置选择引擎。 */
+@Composable
+private fun SystemTtsConnectionSection() {
+    val context = LocalContext.current
+    Column {
+        SpeechGroupCard(title = stringResource(R.string.speech_system_service_status)) {
+            top.yukonga.miuix.kmp.preference.ArrowPreference(
+                title = stringResource(R.string.speech_system_tts_open_settings),
+                summary = stringResource(R.string.speech_system_tts_open_settings_summary),
+                onClick = { openSystemTtsSettings(context) },
+            )
+        }
+        SpeechNote(stringResource(R.string.speech_system_tts_connection_note))
     }
 }
 

@@ -10,7 +10,31 @@ import android.provider.Settings
 import android.speech.RecognitionService
 import android.speech.SpeechRecognizer
 
+internal data class SystemAsrAvailability(
+    val available: Boolean,
+    val onDeviceOnly: Boolean,
+    val serviceLabel: String?,
+)
+
 internal object SystemSpeechRecognizer {
+    /** 供原生语音设置页展示：当前手机是否检测到可用的系统语音识别服务。 */
+    fun inspectAvailability(context: Context): SystemAsrAvailability {
+        val appContext = context.applicationContext
+        val external = runCatching { resolveExternalService(appContext) }.getOrNull()
+        if (external != null) {
+            val label = runCatching {
+                val pm = appContext.packageManager
+                val serviceInfo = pm.getServiceInfo(external, PackageManager.ComponentInfoFlags.of(0L))
+                serviceInfo.loadLabel(pm).toString().takeIf { it.isNotBlank() }
+                    ?: serviceInfo.applicationInfo?.loadLabel(pm)?.toString()?.takeIf { it.isNotBlank() }
+                    ?: external.packageName
+            }.getOrDefault(external.packageName)
+            return SystemAsrAvailability(available = true, onDeviceOnly = false, serviceLabel = label)
+        }
+        val onDevice = runCatching { SpeechRecognizer.isOnDeviceRecognitionAvailable(appContext) }.getOrDefault(false)
+        return SystemAsrAvailability(available = onDevice, onDeviceOnly = onDevice, serviceLabel = null)
+    }
+
     /**
      * 正式常量：`android.permission.BIND_RECOGNITION_SERVICE`。
      *
