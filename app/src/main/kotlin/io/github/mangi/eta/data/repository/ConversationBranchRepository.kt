@@ -1,5 +1,6 @@
 package io.github.mangi.eta.data.repository
 
+import android.content.Context
 import androidx.room.withTransaction
 import io.github.mangi.eta.agent.model.AgentConversationCodec
 import io.github.mangi.eta.agent.model.provider.AgentModelClient.ConversationMessage
@@ -9,6 +10,7 @@ import io.github.mangi.eta.data.db.ChunkedTextDao
 import io.github.mangi.eta.data.db.ConversationDao
 import io.github.mangi.eta.data.db.ConversationEntity
 import io.github.mangi.eta.data.db.EtaDatabase
+import io.github.mangi.eta.data.db.MessageTimestampStore
 import io.github.mangi.eta.data.db.openTextStream
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -19,6 +21,7 @@ internal object ConversationBranchRepository {
     private const val PAGE_SIZE = 128
 
     suspend fun create(
+        context: Context,
         database: EtaDatabase,
         sourceId: String,
         targetMessageId: String,
@@ -94,12 +97,17 @@ internal object ConversationBranchRepository {
         while (true) {
             val page = dao.branchMessageRows(sourceId, after, target.sortIndex, PAGE_SIZE)
             if (page.isEmpty()) break
-            val copies = page.map { stored ->
-                val row = dao.restoreMessage(stored)
+            val restored = page.map { stored -> dao.restoreMessage(stored) }
+            val timestamps = MessageTimestampStore.lookup(context, restored.map { it.id })
+            val copies = restored.map { row ->
                 row.copy(id = remap(row.id), conversationId = branchId, sortIndex = index++)
             }
             // restore/store 会为新 owner 重建长文本块，不能复制指向源消息的分块引用。
             dao.insertMessages(copies)
+            MessageTimestampStore.record(
+                context,
+                timestamps.mapKeys { (messageId, _) -> remap(messageId) },
+            )
             after = page.last().sortIndex
         }
     }

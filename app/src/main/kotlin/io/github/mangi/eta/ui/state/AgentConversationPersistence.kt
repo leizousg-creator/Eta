@@ -40,7 +40,7 @@ internal class AgentConversationPersistence(initial: AgentConversationStore.Snap
     ): AgentChatHomeUiState = mutex.withLock {
         val database = EtaDatabase.get(context)
         val state = database.withTransaction {
-            ConversationBranchRepository.create(database, sourceId, targetMessageId, branchId, title, now)
+            ConversationBranchRepository.create(context, database, sourceId, targetMessageId, branchId, title, now)
             checkNotNull(AgentConversationStore.loadConversation(context, branchId))
         }
         val content = Content(state, title, now, projectId = projectId)

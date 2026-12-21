@@ -19,6 +19,7 @@ import io.github.mangi.eta.data.db.ConversationDao
 import io.github.mangi.eta.data.db.ConversationMessageEntity
 import io.github.mangi.eta.data.db.ConversationStateEntity
 import io.github.mangi.eta.data.db.EtaDatabase
+import io.github.mangi.eta.data.db.MessageTimestampStore
 import io.github.mangi.eta.data.db.openTextStream
 import io.github.mangi.eta.data.model.Project
 import io.github.mangi.eta.data.model.ReasoningEffort
@@ -121,6 +122,7 @@ internal object AgentConversationStore {
                 try {
                     val database = EtaDatabase.get(appContext)
                     val dao = database.conversationDao()
+                    val timestampEntries = HashMap<String, Long>()
                     database.withTransaction {
                         val stored = dao.conversationIdentities().associateBy { it.id }
                         phase = "delete_conversations"
@@ -183,7 +185,9 @@ internal object AgentConversationStore {
                                 dao.deleteMessagesFrom(id, state.messageStartIndex + prefix)
                                 for (index in prefix until state.messages.size) {
                                     phase = "encode_message"
-                                    val row = state.messages[index].toEntityOrNull(id, state.messageStartIndex + index) ?: continue
+                                    val message = state.messages[index]
+                                    message.timestampOrNull()?.let { timestampEntries[message.id] = it }
+                                    val row = message.toEntityOrNull(id, state.messageStartIndex + index) ?: continue
                                     phase = "write_message"
                                     dao.insertMessages(listOf(row))
                                 }
@@ -206,6 +210,8 @@ internal object AgentConversationStore {
                         if (selected == null) dao.deleteState()
                         else dao.insertState(ConversationStateEntity(selectedConversationId = selected))
                     }
+                    phase = "write_message_timestamps"
+                    MessageTimestampStore.record(appContext, timestampEntries)
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (failure: Throwable) {
@@ -302,7 +308,7 @@ internal object AgentConversationStore {
         database.withTransaction {
             val dao = database.conversationDao()
             val conversation = dao.conversation(conversationId) ?: return@withTransaction null
-            val page = loadMessagePage(dao, conversationId, Int.MAX_VALUE)
+            val page = loadMessagePage(context, dao, conversationId, Int.MAX_VALUE)
             val checkpoint = dao.contextCheckpointRow(conversationId)
             val journal = decodeCheckpoint(dao, conversationId, "journal", checkpoint?.journalJson)
             val history = if (checkpoint != null && checkpoint.historyJson == checkpoint.journalJson &&
@@ -333,7 +339,7 @@ internal object AgentConversationStore {
     suspend fun loadEarlierMessages(context: Context, conversationId: String, before: Int): MessagePage =
         withContext(Dispatchers.IO) {
             val database = EtaDatabase.get(context.applicationContext)
-            database.withTransaction { loadMessagePage(database.conversationDao(), conversationId, before) }
+            database.withTransaction { loadMessagePage(context, database.conversationDao(), conversationId, before) }
         }
 
     suspend fun loadRecentMessages(context: Context, conversationId: String): MessagePage =
@@ -356,7 +362,12 @@ internal object AgentConversationStore {
             }
         }
 
-    private suspend fun loadMessagePage(dao: ConversationDao, conversationId: String, before: Int): MessagePage {
+    private suspend fun loadMessagePage(
+        context: Context,
+        dao: ConversationDao,
+        conversationId: String,
+        before: Int,
+    ): MessagePage {
         val rows = dao.messagesBefore(conversationId, before, MESSAGE_LOAD_PAGE_SIZE)
         val startIndex = rows.firstOrNull()?.sortIndex ?: 0
         val hasEarlier = dao.hasMessagesBefore(conversationId, startIndex)
@@ -365,8 +376,9 @@ internal object AgentConversationStore {
         } else {
             SessionStatsPrefixState.Empty
         }
+        val timestamps = MessageTimestampStore.lookup(context, rows.map { it.id })
         return MessagePage(
-            messages = rows.mapNotNull { it.toMessageOrNull() },
+            messages = rows.mapNotNull { it.toMessageOrNull(timestamps) },
             startIndex = startIndex,
             hasEarlierMessages = hasEarlier,
             earlierStatsPrefix = earlierStatsPrefix,
@@ -482,7 +494,8 @@ internal object AgentConversationStore {
                     var offset = 0
                     while (true) {
                         val page = dao.messagesPage(conversationId, MESSAGE_LOAD_PAGE_SIZE, offset)
-                        page.mapNotNullTo(this) { it.toMessageOrNull() }
+                        val timestamps = MessageTimestampStore.lookup(context, page.map { it.id })
+                        page.mapNotNullTo(this) { it.toMessageOrNull(timestamps) }
                         if (page.size < MESSAGE_LOAD_PAGE_SIZE) break
                         offset += page.size
                     }
@@ -624,7 +637,6 @@ internal object AgentConversationStore {
                 content = content,
                 imagesJson = images.toJsonArrayString(),
                 isEdited = isEdited,
-                createdAt = createdAt,
             )
 
             is AgentMessageUi -> {
@@ -652,7 +664,6 @@ internal object AgentConversationStore {
                         decodeMs = usage?.decodeMs,
                         decodeTokens = usage?.decodeTokens,
                         sourcesJson = sources.toSourcesJsonString(),
-                        createdAt = createdAt,
                     )
                 }
             }
@@ -732,14 +743,22 @@ internal object AgentConversationStore {
             else -> null
         }
 
-    private fun ConversationMessageEntity.toMessageOrNull(): AgentChatMessageUi? =
+    private fun AgentChatMessageUi.timestampOrNull(): Long? = when (this) {
+        is UserMessageUi -> createdAt.takeIf { it > 0L }
+        is AgentMessageUi -> createdAt.takeIf { it > 0L }
+        else -> null
+    }
+
+    private fun ConversationMessageEntity.toMessageOrNull(
+        timestamps: Map<String, Long> = emptyMap(),
+    ): AgentChatMessageUi? =
         when (type) {
             TYPE_USER -> UserMessageUi(
                 id = id,
                 content = content,
                 images = imagesJson.toStringList(),
                 isEdited = isEdited,
-                createdAt = createdAt,
+                createdAt = timestamps[id] ?: 0L,
             )
 
             TYPE_ASSISTANT -> AgentMessageUi(
@@ -763,7 +782,7 @@ internal object AgentConversationStore {
                     decodeTokens = decodeTokens,
                 ).takeUnless { it.isEmpty },
                 sources = sourcesJson.toSourceList(),
-                createdAt = createdAt,
+                createdAt = timestamps[id] ?: 0L,
             )
 
             TYPE_SYSTEM_NOTICE -> SystemNoticeCode.fromWireValue(content)?.let { code ->
