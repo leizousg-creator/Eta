@@ -54,6 +54,8 @@ internal object Prefs {
         const val AGENT_RUNTIME_CONFIG_JSON = "agent_runtime_config_json"
         /** 工作模式（AgentToolProfile wireValue）：all / focus_dev / pure_chat。 */
         const val AGENT_TOOL_PROFILE = "agent_tool_profile"
+        /** 执行轮数预算 JSON（AgentRoundBudget）：预设档位与自定义硬上限。 */
+        const val AGENT_ROUND_BUDGET_JSON = "agent_round_budget_json"
         const val AGENT_DISABLED_TOOLS_JSON = "agent_disabled_tools_json"
 
         /** 全部布尔开关及其默认值。 */
@@ -151,6 +153,21 @@ internal object Prefs {
         runCatching {
             preferences?.edit()?.putString(Keys.AGENT_TOOL_PROFILE, profile.wireValue)?.commit() == true
         }.getOrDefault(false)
+
+    /** 执行轮数预算（循环守卫硬上限与推导出的软提醒轮次）。 */
+    fun roundBudget(
+        preferences: SharedPreferences? = localAgent ?: remote,
+    ): io.github.mangi.eta.agent.model.AgentRoundBudget {
+        val raw = runCatching { preferences?.getString(Keys.AGENT_ROUND_BUDGET_JSON, null) }.getOrNull()
+        return io.github.mangi.eta.agent.model.AgentRoundBudget.fromJson(raw)
+    }
+
+    fun putRoundBudget(
+        preferences: SharedPreferences?,
+        budget: io.github.mangi.eta.agent.model.AgentRoundBudget,
+    ): Boolean = runCatching {
+        preferences?.edit()?.putString(Keys.AGENT_ROUND_BUDGET_JSON, budget.sanitized().toJson())?.commit() == true
+    }.getOrDefault(false)
 
     fun defaultReasoningEffort(
         preferences: SharedPreferences? = localAgent ?: remote,

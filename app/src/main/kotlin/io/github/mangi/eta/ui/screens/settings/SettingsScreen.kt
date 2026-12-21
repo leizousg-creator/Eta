@@ -45,6 +45,8 @@ import io.github.mangi.eta.ui.state.EnhancementSettingsHistory
 import io.github.mangi.eta.ui.components.DialogActions
 import io.github.mangi.eta.ui.components.LanguagePreference
 import io.github.mangi.eta.ui.components.ScaffoldPage
+import io.github.mangi.eta.ui.components.SettingsTextField
+import androidx.compose.foundation.layout.Column
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
 import io.github.mangi.eta.ui.model.AgentModelPickerProjector
 import io.github.mangi.eta.ui.navigation.AppRoute
@@ -238,6 +240,10 @@ private fun SettingsPageContent(
     var savedToolProfile by remember(agentPrefs) {
         mutableStateOf(Prefs.toolProfile(agentPrefs))
     }
+    // 轮次提醒：控制循环守卫每隔多少工具轮次软提醒模型收敛；不会因轮次暂停任务。
+    var savedRoundBudget by remember(agentPrefs) {
+        mutableStateOf(Prefs.roundBudget(agentPrefs))
+    }
     DisposableEffect(agentPrefs) {
         val targetPrefs = agentPrefs ?: return@DisposableEffect onDispose {}
         val listener = SharedPreferences.OnSharedPreferenceChangeListener { changedPrefs, key ->
@@ -245,6 +251,8 @@ private fun SettingsPageContent(
                 savedDefaultEffort = Prefs.defaultReasoningEffort(changedPrefs)
             } else if (key == Prefs.Keys.AGENT_TOOL_PROFILE) {
                 savedToolProfile = Prefs.toolProfile(changedPrefs)
+            } else if (key == Prefs.Keys.AGENT_ROUND_BUDGET_JSON) {
+                savedRoundBudget = Prefs.roundBudget(changedPrefs)
             }
         }
         targetPrefs.registerOnSharedPreferenceChangeListener(listener)
@@ -294,6 +302,9 @@ private fun SettingsPageContent(
             }
         }
     }
+    var showRoundBudgetDialog by remember { mutableStateOf(false) }
+    var roundBudgetPreset by remember { mutableStateOf(io.github.mangi.eta.agent.model.AgentRoundBudget.Preset.STANDARD) }
+    var roundBudgetCustom by remember { mutableStateOf("18") }
     val defaultEffortUnsupported = stringResource(R.string.conversation_title_settings_reasoning_unsupported)
     val defaultEffortEnabled = agentPrefs != null && effortOptions.size > 1
     var powerAssistantTarget by remember(prefs) {
@@ -451,6 +462,86 @@ private fun SettingsPageContent(
                     },
                 )
             }
+            GlassDialog(
+                show = showRoundBudgetDialog,
+                backdrop = currentGlassOverlayBackdrop(),
+                title = stringResource(R.string.round_budget_title),
+                summary = stringResource(R.string.round_budget_dialog_summary),
+                onDismissRequest = { showRoundBudgetDialog = false },
+            ) {
+                Column {
+                    io.github.mangi.eta.agent.model.AgentRoundBudget.Preset.entries.forEach { preset ->
+                        BasicComponent(
+                            title = roundBudgetPresetLabel(preset),
+                            summary = if (preset == io.github.mangi.eta.agent.model.AgentRoundBudget.Preset.CUSTOM) {
+                                stringResource(
+                                    R.string.round_budget_custom_subtitle,
+                                    io.github.mangi.eta.agent.model.AgentRoundBudget.MIN_REMINDER_ROUNDS,
+                                    io.github.mangi.eta.agent.model.AgentRoundBudget.MAX_REMINDER_ROUNDS,
+                                )
+                            } else {
+                                stringResource(
+                                    R.string.round_budget_preset_detail,
+                                    preset.reminderEvery,
+                                ) + if (preset == roundBudgetPreset) " · " + stringResource(R.string.round_budget_selected) else ""
+                            },
+                            onClick = { roundBudgetPreset = preset },
+                        )
+                    }
+                    if (roundBudgetPreset == io.github.mangi.eta.agent.model.AgentRoundBudget.Preset.CUSTOM) {
+                        SettingsTextField(
+                            label = stringResource(
+                                R.string.round_budget_field_normal,
+                                io.github.mangi.eta.agent.model.AgentRoundBudget.MIN_REMINDER_ROUNDS,
+                                io.github.mangi.eta.agent.model.AgentRoundBudget.MAX_REMINDER_ROUNDS,
+                            ),
+                            value = roundBudgetCustom,
+                            onChange = { roundBudgetCustom = it.filter(Char::isDigit).take(3) },
+                        )
+                    }
+                    DialogActions(
+                        confirmText = stringResource(R.string.action_save),
+                        onCancel = { showRoundBudgetDialog = false },
+                        onConfirm = {
+                            val min = io.github.mangi.eta.agent.model.AgentRoundBudget.MIN_REMINDER_ROUNDS
+                            val max = io.github.mangi.eta.agent.model.AgentRoundBudget.MAX_REMINDER_ROUNDS
+                            val customValue = roundBudgetCustom.trim().toIntOrNull()
+                            val next = if (roundBudgetPreset == io.github.mangi.eta.agent.model.AgentRoundBudget.Preset.CUSTOM) {
+                                if (customValue == null || customValue !in min..max) {
+                                    Toast.makeText(
+                                        context.applicationContext,
+                                        context.getString(R.string.round_budget_invalid, min, max),
+                                        Toast.LENGTH_SHORT,
+                                    ).show()
+                                    null
+                                } else {
+                                    io.github.mangi.eta.agent.model.AgentRoundBudget(
+                                        preset = roundBudgetPreset,
+                                        customReminderEvery = customValue,
+                                    )
+                                }
+                            } else {
+                                io.github.mangi.eta.agent.model.AgentRoundBudget(
+                                    preset = roundBudgetPreset,
+                                    customReminderEvery = savedRoundBudget.customReminderEvery,
+                                )
+                            }
+                            if (next != null) {
+                                if (Prefs.putRoundBudget(agentPrefs, next)) {
+                                    savedRoundBudget = next.sanitized()
+                                    showRoundBudgetDialog = false
+                                } else {
+                                    Toast.makeText(
+                                        context.applicationContext,
+                                        context.getString(R.string.settings_write_failed),
+                                        Toast.LENGTH_SHORT,
+                                    ).show()
+                                }
+                            }
+                        },
+                    )
+                }
+            }
         },
     ) {
         item(key = "section_agent_title") {
@@ -487,6 +578,19 @@ private fun SettingsPageContent(
                     backdrop = currentGlassOverlayBackdrop(),
                     enabled = agentPrefs != null,
                     onSelectedIndexChange = onWorkModeSelect,
+                )
+                ArrowPreference(
+                    title = stringResource(R.string.settings_round_budget),
+                    summary = stringResource(
+                        R.string.round_budget_summary,
+                        roundBudgetPresetLabel(savedRoundBudget.preset),
+                        savedRoundBudget.effectiveReminderEvery,
+                    ),
+                    onClick = {
+                        roundBudgetPreset = savedRoundBudget.preset
+                        roundBudgetCustom = savedRoundBudget.customReminderEvery.toString()
+                        showRoundBudgetDialog = true
+                    },
                 )
             }
         }
@@ -1004,3 +1108,14 @@ private fun AppRoute.settingsMasterEntry(): AppRoute? = when (this) {
     AppRoute.Settings,
     -> null
 }
+
+@Composable
+private fun roundBudgetPresetLabel(preset: io.github.mangi.eta.agent.model.AgentRoundBudget.Preset): String =
+    stringResource(
+        when (preset) {
+            io.github.mangi.eta.agent.model.AgentRoundBudget.Preset.LIGHT -> R.string.round_budget_preset_light
+            io.github.mangi.eta.agent.model.AgentRoundBudget.Preset.STANDARD -> R.string.round_budget_preset_standard
+            io.github.mangi.eta.agent.model.AgentRoundBudget.Preset.HEAVY -> R.string.round_budget_preset_heavy
+            io.github.mangi.eta.agent.model.AgentRoundBudget.Preset.CUSTOM -> R.string.round_budget_preset_custom
+        },
+    )

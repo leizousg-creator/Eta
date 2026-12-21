@@ -1828,4 +1828,17 @@
   <string name="voice_i18n_system_tts_unavailable">No system text-to-speech engine is available. Enable or install one in system text-to-speech settings.</string>
   <string name="voice_i18n_system_tts_failed">System speech output failed. Check the system speech engine.</string>
   <string name="voice_i18n_system_tts_failed_code">System speech output failed (error code %1$d)</string>
+  <string name="settings_round_budget">Round reminder interval</string>
+  <string name="round_budget_title">Round reminder interval</string>
+  <string name="round_budget_dialog_summary">How often the loop guard reminds the model to converge (in tool rounds). Reminders never pause the task; only real loops (repeated failures, timeouts, identical failed calls) trigger a pause.</string>
+  <string name="round_budget_preset_light">Frequent (every 12)</string>
+  <string name="round_budget_preset_standard">Standard (every 18)</string>
+  <string name="round_budget_preset_heavy">Relaxed (every 35)</string>
+  <string name="round_budget_preset_custom">Custom</string>
+  <string name="round_budget_preset_detail">Remind every %1$d rounds, never stops</string>
+  <string name="round_budget_selected">Selected</string>
+  <string name="round_budget_custom_subtitle">Set the reminder interval manually (%1$d–%2$d rounds)</string>
+  <string name="round_budget_field_normal">Reminder interval (%1$d–%2$d rounds)</string>
+  <string name="round_budget_invalid">Enter a number between %1$d and %2$d</string>
+  <string name="round_budget_summary">%1$s · remind every %2$d rounds (never pauses)</string>
 </resources>

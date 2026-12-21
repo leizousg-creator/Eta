@@ -1807,4 +1807,17 @@
   <string name="voice_i18n_system_tts_unavailable">当前手机未检测到可用的系统语音播报引擎，请在系统文字转语音设置中启用或安装语音引擎</string>
   <string name="voice_i18n_system_tts_failed">系统语音播报失败，请检查系统语音引擎</string>
   <string name="voice_i18n_system_tts_failed_code">系统语音播报失败（错误码 %1$d）</string>
+  <string name="settings_round_budget">轮次提醒间隔</string>
+  <string name="round_budget_title">轮次提醒间隔</string>
+  <string name="round_budget_dialog_summary">每隔多少工具轮次由循环守卫软提醒模型收敛。提醒不会暂停或停止任务；只有连续失败、连续超时、重复相同失败调用等真正的死循环才会自动暂停。</string>
+  <string name="round_budget_preset_light">频繁（每 12 轮）</string>
+  <string name="round_budget_preset_standard">标准（每 18 轮）</string>
+  <string name="round_budget_preset_heavy">宽松（每 35 轮）</string>
+  <string name="round_budget_preset_custom">自定义</string>
+  <string name="round_budget_preset_detail">每 %1$d 轮提醒一次，绝不因轮次停止</string>
+  <string name="round_budget_selected">当前</string>
+  <string name="round_budget_custom_subtitle">手动设置提醒间隔（%1$d–%2$d 轮）</string>
+  <string name="round_budget_field_normal">提醒间隔轮数（%1$d–%2$d）</string>
+  <string name="round_budget_invalid">请输入 %1$d 到 %2$d 之间的数字</string>
+  <string name="round_budget_summary">%1$s · 每 %2$d 轮提醒（不会暂停）</string>
 </resources>

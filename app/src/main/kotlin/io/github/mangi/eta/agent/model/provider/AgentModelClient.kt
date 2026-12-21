@@ -290,7 +290,11 @@ internal object AgentModelClient {
             toolsForRound = ::toolsForRound,
             maxRounds = maxRounds,
             repeatToolBreakerEnabled = repeatToolBreakerEnabled,
-            loopGuard = if (enableLoopGuard && !rewriteReply && !compactOnly) AgentLoopGuard() else null,
+            loopGuard = if (enableLoopGuard && !rewriteReply && !compactOnly) {
+                AgentLoopGuard(Prefs.roundBudget().toLoopGuardConfig())
+            } else {
+                null
+            },
             subagentsDigestProvider = subagentsDigestProvider,
         )
         onForkHistoryProviderReady?.invoke(loop::completedHistoryForFork)
