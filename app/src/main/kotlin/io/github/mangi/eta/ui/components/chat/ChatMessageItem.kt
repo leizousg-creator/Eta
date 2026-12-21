@@ -1,5 +1,8 @@
 package io.github.mangi.eta.ui.components.chat
 
+import io.github.mangi.eta.agent.question.AgentUserQuestionToolCatalog
+import io.github.mangi.eta.agent.question.FormattedUserQuestionReply
+import io.github.mangi.eta.agent.question.UserQuestionPromptSpec
 import android.graphics.BitmapFactory
 import android.util.Base64
 import android.util.LruCache
@@ -285,6 +288,8 @@ internal fun ChatMessageItem(
     onBranchMessage: (String) -> Unit = {},
     onSelectReplyCandidate: (String, Int) -> Unit = { _, _ -> },
     onEditGeneratedImage: ((String) -> Unit)? = null,
+    questionAnswered: Boolean = false,
+    onSubmitUserQuestionReply: ((UserQuestionPromptSpec, FormattedUserQuestionReply) -> Unit)? = null,
 ) {
     // 文档卡等交互块用消息身份生成持久化稳定键；分支消息等无 id 场景不提供，退回临时模式。
     val parentIdentity = LocalChatMessageIdentity.current
@@ -366,6 +371,14 @@ internal fun ChatMessageItem(
                 message = message,
                 assistantOverlay = assistantOverlay,
                 onEditImage = onEditGeneratedImage,
+                modifier = modifier,
+            )
+        } else if (message.toolName == AgentUserQuestionToolCatalog.TOOL_NAME) {
+            UserQuestionMessageCard(
+                message = message,
+                answered = questionAnswered,
+                enabled = !assistantOverlay && messageActionsEnabled,
+                onSubmit = if (assistantOverlay) null else onSubmitUserQuestionReply,
                 modifier = modifier,
             )
         } else {

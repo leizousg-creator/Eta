@@ -86,6 +86,7 @@ internal fun iconForTool(toolId: String): VariableSymbol = when (toolId) {
         MiuixIcons.Symbol.MemoryFunction
     "release_gui" -> MiuixIcons.Symbol.MyDevice
     "present_to_user" -> MiuixIcons.Symbol.Forward
+    "ask_user_question" -> MiuixIcons.Symbol.Annotation
     "press_key" -> MiuixIcons.Symbol.Keyboard
     "open_system_panel" -> MiuixIcons.Symbol.SmallWindow
     "read_image" -> MiuixIcons.Symbol.Image

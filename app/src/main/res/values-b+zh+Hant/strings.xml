@@ -1820,4 +1820,18 @@
   <string name="round_budget_field_normal">提醒間隔輪數（%1$d–%2$d）</string>
   <string name="round_budget_invalid">請輸入 %1$d 到 %2$d 之間的數字</string>
   <string name="round_budget_summary">%1$s · 每 %2$d 輪提醒（不會暫停）</string>
+  <string name="tool_ask_user_question">詢問使用者方案</string>
+  <string name="question_card_default_title">請選擇</string>
+  <string name="question_card_other">其他（自訂填寫）</string>
+  <string name="question_card_recommended">推薦</string>
+  <string name="question_card_submit">確認選擇</string>
+  <string name="question_card_submitted">已提交選擇</string>
+  <string name="question_card_skipped">已略過</string>
+  <string name="question_card_waiting">等待你的選擇</string>
+  <string name="question_card_custom_hint">輸入你的答案…</string>
+  <string name="chat_action_quote_follow_up">引用追問</string>
+  <string name="chat_quote_prefix">引用：</string>
+  <string name="chat_quote_clear">取消引用</string>
+  <string name="chat_message_time_setting">顯示訊息時間</string>
+  <string name="chat_message_time_setting_summary">在每則訊息下方顯示傳送時間</string>
 </resources>

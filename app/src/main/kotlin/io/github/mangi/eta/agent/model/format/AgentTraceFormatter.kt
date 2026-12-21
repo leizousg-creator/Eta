@@ -1,5 +1,6 @@
 package io.github.mangi.eta.agent.model.format
 
+import io.github.mangi.eta.agent.question.AgentUserQuestionToolCatalog
 import androidx.annotation.StringRes
 import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.imagegen.GeneratedImageActivityPayload
@@ -35,6 +36,7 @@ internal class AgentTraceFormatter {
             CONSOLIDATED_FALLBACK_LABELS[toolCall.name]?.let { return it.resolve() }
         }
         return when (toolCall.name) {
+            AgentUserQuestionToolCatalog.TOOL_NAME -> AppStrings.get(R.string.tool_ask_user_question, "询问用户方案")
             BROWSER_TOOL_NAME -> summarizeBrowserArguments(toolCall.argumentsJson)
             "web_search" -> AppStrings.get(R.string.trace_arg_web_search, "搜索网页")
             "fetch_url" -> summarizeFetchArguments(toolCall.argumentsJson)
@@ -423,6 +425,9 @@ internal class AgentTraceFormatter {
             json?.optString("tool")?.takeIf { it.isNotBlank() } ?: toolName
         } else {
             toolName
+        }
+        if (effectiveName == AgentUserQuestionToolCatalog.TOOL_NAME) {
+            return AppStrings.get(R.string.question_card_waiting, "等待你的选择")
         }
         if (effectiveName == "web_search" || effectiveName == "fetch_url") return summarizeWebResult(effectiveName, json)
         // 终端 exit_code != 0 时 ok=false 但没有 code 字段，必须走专用分支保留退出码与输出

@@ -1,5 +1,6 @@
 package io.github.mangi.eta.agent.model.catalog
 
+import io.github.mangi.eta.agent.question.AgentUserQuestionToolCatalog
 import io.github.mangi.eta.agent.tool.AgentConsolidatedTools
 import io.github.mangi.eta.core.ModuleFlags
 import io.github.mangi.eta.agent.tool.AgentToolCapabilities
@@ -44,6 +45,7 @@ internal object AgentToolCatalog {
                 githubInstall = skillGitHubInstall,
             )
             if (memoryTools) AgentMemoryToolCatalog.appendTo(tools, writable = memoryWritable)
+            AgentUserQuestionToolCatalog.appendTo(tools)
             if (terminalTools) {
                 AgentFileVisionToolCatalog.appendTo(tools)
                 AgentTerminalToolCatalog.appendTo(tools)

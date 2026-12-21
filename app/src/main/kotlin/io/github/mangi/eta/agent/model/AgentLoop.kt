@@ -28,6 +28,8 @@ import io.github.mangi.eta.agent.model.provider.ProviderEvent
 import io.github.mangi.eta.agent.model.provider.ProviderRequest
 import io.github.mangi.eta.agent.model.provider.ProviderRequestPurpose
 import io.github.mangi.eta.agent.model.provider.ProviderResponse
+import io.github.mangi.eta.agent.question.AgentUserQuestionToolCatalog
+import io.github.mangi.eta.agent.question.UserQuestionToolExecutor
 
 /**
  * 单次 Agent run 的纯编排循环。
@@ -380,7 +382,11 @@ internal class AgentLoop(
                 }
 
                 val outcomes = executeToolBatch(round, toolCalls, providerResponse.stopReason)
-                val guardDecision = if (loopGuard != null && purpose == ProviderRequestPurpose.CHAT) {
+                val awaitingQuestion = outcomes.firstOrNull { outcome ->
+                    outcome.call.name == AgentUserQuestionToolCatalog.TOOL_NAME &&
+                        !outcome.result.command.isNullOrBlank()
+                }
+                val guardDecision = if (loopGuard != null && purpose == ProviderRequestPurpose.CHAT && awaitingQuestion == null) {
                     loopGuard.onToolBatchCompleted(
                         round = round,
                         observations = outcomes.map { AgentLoopGuard.observeToolOutcome(it.call, it.result) },
@@ -409,6 +415,22 @@ internal class AgentLoop(
                 }
                 publishTranscript()
                 appendToolImages(round, outcomes)
+
+                // 交互选择卡：暂停本轮等待用户提交选择；用户回复会作为下一条用户消息继续。
+                if (awaitingQuestion != null) {
+                    if (purpose.allowsTools) context.compact(final = true)
+                    val summary = assistantMessage.textContent.trim().ifBlank {
+                        UserQuestionToolExecutor.awaitingSelectionFallbackText(awaitingQuestion.result.command!!)
+                    }
+                    onEvent(AgentEvent.RunFinished(round = round, contentChars = summary.length))
+                    val allSources = CitationFormatter.merge(retainedTurnSources + fetchedWebSources, searchedWebSources)
+                    return Result(
+                        content = summary,
+                        reasoningContent = reasoningSnapshot(),
+                        stopReason = SubagentActivitySnapshot.STOP_COMPLETED,
+                        sources = allSources,
+                    )
+                }
 
                 if (guardDecision is AgentLoopGuard.GuardDecision.HardStop) {
                     val summary = guardDecision.userSummary

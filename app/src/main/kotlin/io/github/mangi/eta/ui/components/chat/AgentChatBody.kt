@@ -1,5 +1,8 @@
 package io.github.mangi.eta.ui.components.chat
 
+import io.github.mangi.eta.agent.question.AgentUserQuestionToolCatalog
+import io.github.mangi.eta.agent.question.FormattedUserQuestionReply
+import io.github.mangi.eta.agent.question.UserQuestionPromptSpec
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.shrinkHorizontally
@@ -241,6 +244,21 @@ internal fun AgentChatBody(
             targetMessageId = messageEdit?.takeUnless { it.preserveFollowingMessages }?.targetMessageId,
         ).filterNot { message ->
             message is AgentMessageUi && message.content.isBlank()
+        }
+    }
+    val lastUserMessageIndex = remember(visibleMessages) {
+        visibleMessages.indexOfLast { it is UserMessageUi }
+    }
+    val answeredQuestionIds = remember(visibleMessages, lastUserMessageIndex) {
+        if (lastUserMessageIndex <= 0) {
+            emptySet()
+        } else {
+            visibleMessages.subList(0, lastUserMessageIndex)
+                .asSequence()
+                .filterIsInstance<ToolActivityMessageUi>()
+                .filter { it.toolName == AgentUserQuestionToolCatalog.TOOL_NAME }
+                .map { it.id }
+                .toSet()
         }
     }
     val initialScrollIndex = remember {
@@ -1035,6 +1053,16 @@ internal fun AgentConversationMessages(
                                 onRegenerateMessage = onRegenerateMessage,
                                 onSelectReplyCandidate = onSelectReplyCandidate,
                                 onEditGeneratedImage = if (!assistantOverlay) onEditGeneratedImage else null,
+                                questionAnswered = message.id in answeredQuestionIds,
+                                onSubmitUserQuestionReply = if (!assistantOverlay) {
+                                    { _, reply ->
+                                        sentFromKeyboard = true
+                                        keepBottomAnchored = true
+                                        onSubmit(reply.messageToAgent)
+                                    }
+                                } else {
+                                    null
+                                },
                                 modifier = itemModifier,
                             )
                         }
@@ -1231,7 +1259,9 @@ private fun AgentTimelineEntry.contentType(): Any = when (this) {
 private fun AgentChatMessageUi.isWorkProcessMessage(): Boolean =
     this is ThinkingMessageUi ||
         this is ToolSummaryMessageUi ||
-        (this is ToolActivityMessageUi && toolName != ImageGenToolCatalog.TOOL_NAME)
+        (this is ToolActivityMessageUi &&
+            toolName != ImageGenToolCatalog.TOOL_NAME &&
+            toolName != AgentUserQuestionToolCatalog.TOOL_NAME)
 
 /**
  * 一轮对话（两条用户消息之间）里最后一条终态结果（Agent 正文或停止/报错等系统结果提示）

@@ -309,6 +309,9 @@ internal object AgentPromptBuilder {
             if (hasGuiTools) {
                 appendLine("${step++}. 无直达接口的第三方 App 操作 → 屏幕 GUI 自动化（最后手段）。")
             }
+            if (visibleToolNames == null || "ask_user_question" in visibleToolNames) {
+                appendLine("${step++}. 存在多个可行方案或需用户拍板偏好（A/B 选择、路径取舍）→ 调用 ask_user_question 弹出内联选择卡；选项只写 2–6 个明确方案，不要自己加字母前缀或「其他」项（客户端自动追加），调用后本轮暂停等待用户提交。简单是非或只需一句话确认时直接文字询问，不要滥用。")
+            }
             appendLine("</tool_routing>")
         }
 

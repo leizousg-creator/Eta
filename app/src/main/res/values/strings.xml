@@ -1841,4 +1841,18 @@
   <string name="round_budget_field_normal">Reminder interval (%1$d–%2$d rounds)</string>
   <string name="round_budget_invalid">Enter a number between %1$d and %2$d</string>
   <string name="round_budget_summary">%1$s · remind every %2$d rounds (never pauses)</string>
+  <string name="tool_ask_user_question">Ask for a decision</string>
+  <string name="question_card_default_title">Choose an option</string>
+  <string name="question_card_other">Other (type your own)</string>
+  <string name="question_card_recommended">Recommended</string>
+  <string name="question_card_submit">Confirm choice</string>
+  <string name="question_card_submitted">Choice sent</string>
+  <string name="question_card_skipped">Skipped</string>
+  <string name="question_card_waiting">Waiting for your choice</string>
+  <string name="question_card_custom_hint">Type your answer…</string>
+  <string name="chat_action_quote_follow_up">Quote and ask</string>
+  <string name="chat_quote_prefix">Replying to:</string>
+  <string name="chat_quote_clear">Cancel quote</string>
+  <string name="chat_message_time_setting">Show message time</string>
+  <string name="chat_message_time_setting_summary">Show send time under each message</string>
 </resources>

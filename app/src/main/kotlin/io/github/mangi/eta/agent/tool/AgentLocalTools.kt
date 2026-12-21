@@ -1,5 +1,7 @@
 package io.github.mangi.eta.agent.tool
 
+import io.github.mangi.eta.agent.question.AgentUserQuestionToolCatalog
+import io.github.mangi.eta.agent.question.UserQuestionToolExecutor
 import io.github.mangi.eta.data.promptkit.PromptKitTool
 import org.json.JSONArray
 import io.github.mangi.eta.agent.model.AgentPlanMode
@@ -298,6 +300,7 @@ internal class AgentLocalTools(
                     textResult(appLaunchTools.openUri(args))
                 }
                 "browser_use" -> browserUse(args, toolCall.id)
+                AgentUserQuestionToolCatalog.TOOL_NAME -> UserQuestionToolExecutor.execute(args)
                 "prompt_kit" -> textResult(PromptKitTool.execute(args))
                 "browser_devtools" -> browserDevtools(args, toolCall.id)
                 "web_search", "fetch_url" -> {

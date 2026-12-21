@@ -65,6 +65,7 @@ internal enum class AgentToolProfile(val wireValue: String) {
             add("skills_read_resource")
             add("skills_list_curated")
             add("prompt_kit")
+            add("ask_user_question")
             add(AgentConversationToolCatalog.READ_HISTORY)
         }
 

@@ -47,6 +47,7 @@ internal object AgentToolRequirements {
             "skills_inspect_github", "skills_install_from_github",
             "generate_image",
             "prompt_kit",
+            "ask_user_question",
         )
         register(
             RootRequirement.PARTIAL,
