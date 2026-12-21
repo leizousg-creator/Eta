@@ -24,6 +24,8 @@ class McpServerToolPolicyTest {
             "skills_inspect_github", "skills_install_from_github", "generate_image",
             // Eta 本地提示词包管理与记忆/Skills 同类，只在本机 Agent 内使用，不对外开放。
             "prompt_kit",
+            // 交互式选择卡只面向本机聊天界面，不对外通过 MCP 暴露。
+            "ask_user_question",
         )
         val unclassified = AgentToolRequirements.toolNames - McpServerToolPolicy.classifiedToolNames - excluded
         assertEquals(emptySet<String>(), unclassified)
