@@ -21,6 +21,8 @@ data class AppearanceSettings(
     val accentColor: AppearanceAccentColor = AppearanceAccentColor.SYSTEM,
     val pureBlackEnabled: Boolean = false,
     val progressiveBlurEnabled: Boolean = true,
+    /** 是否在消息气泡下方显示发送时间。 */
+    val showMessageTimestamp: Boolean = true,
     val swipeDismissEnabled: Boolean = true,
     val predictiveBackEnabled: Boolean = true,
     val densityScale: Float = DEFAULT_APPEARANCE_DENSITY_SCALE,

@@ -65,6 +65,9 @@ import io.github.mangi.eta.ui.model.PendingFileReferenceUi
 import io.github.mangi.eta.ui.model.PendingImageUi
 import io.github.mangi.eta.ui.model.ProjectSummaryUi
 import io.github.mangi.eta.ui.model.QueuedMessageUi
+import io.github.mangi.eta.ui.model.QuotedMessageUi
+import io.github.mangi.eta.ui.components.chat.buildQuotedPreview
+import io.github.mangi.eta.ui.components.chat.prependQuotedMessage
 import io.github.mangi.eta.ui.model.SystemNoticeCode
 import io.github.mangi.eta.ui.model.SystemNoticeMessageUi
 import io.github.mangi.eta.ui.model.UserMessageUi
@@ -1805,6 +1808,30 @@ internal class AgentAppState(
         },
     )
 
+    /** 引用追问：把整条消息作为引用块带入下一条消息，同时退出未提交的编辑态。 */
+    fun quoteMessage(messageId: String, role: String, content: String) {
+        if (!homeState.isConversationLoaded) return
+        val preview = buildQuotedPreview(content)
+        if (preview.isBlank()) return
+        val next = homeState.copy(
+            quotedMessage = QuotedMessageUi(
+                messageId = messageId,
+                role = role,
+                content = content,
+                preview = preview,
+            ),
+            messageEdit = null,
+            inputSyncVersion = homeState.inputSyncVersion + 1,
+            focusInputOnSync = true,
+        )
+        updateCurrentConversation(next, updateTimestamp = false)
+    }
+
+    fun clearQuotedMessage() {
+        if (homeState.quotedMessage == null) return
+        updateCurrentConversation(homeState.copy(quotedMessage = null), updateTimestamp = false)
+    }
+
     fun sendCurrentMessage(submittedText: String? = null): Boolean =
         submitOrQueueCurrentMessage(submittedText = submittedText, immediateInterrupt = false)
 
@@ -1900,10 +1927,12 @@ internal class AgentAppState(
     ): Boolean {
         if (!homeState.isConversationLoaded || homeState.isCompacting ||
             selectedConversationId in pendingConversationDeletes) return false
-        val prompt = (submittedText ?: homeState.input).trim()
+        val rawPrompt = (submittedText ?: homeState.input).trim()
+        val activeQuote = if (homeState.messageEdit == null) homeState.quotedMessage else null
+        val prompt = prependQuotedMessage(activeQuote, rawPrompt)
         val pendingImages = homeState.pendingImages
         val pendingFileReferences = homeState.pendingFileReferences
-        if (prompt.isBlank() && pendingImages.isEmpty() && pendingFileReferences.isEmpty()) {
+        if (rawPrompt.isBlank() && pendingImages.isEmpty() && pendingFileReferences.isEmpty()) {
             return false
         }
         if (!homeState.isStreaming) {
@@ -1946,7 +1975,7 @@ internal class AgentAppState(
             )
             if (immediateInterrupt && pendingImages.isNotEmpty()) {
                 updateCurrentConversation(
-                    state = AgentMessageQueueReducer.enqueueAtHead(homeState, queued),
+                    state = AgentMessageQueueReducer.enqueueAtHead(homeState, queued).copy(quotedMessage = null),
                     updateTimestamp = false,
                 )
                 Toast.makeText(
@@ -1957,7 +1986,7 @@ internal class AgentAppState(
                 return true
             }
             updateCurrentConversation(
-                state = AgentMessageQueueReducer.enqueue(homeState, queued),
+                state = AgentMessageQueueReducer.enqueue(homeState, queued).copy(quotedMessage = null),
                 updateTimestamp = false,
             )
             if (immediateInterrupt) {
@@ -2123,6 +2152,7 @@ internal class AgentAppState(
             content = runtimePrompt,
             images = pendingImages.map { it.dataUrl },
             isEdited = editBoundary != null,
+            createdAt = editBoundary?.userMessage?.createdAt?.takeIf { it > 0L } ?: System.currentTimeMillis(),
         )
         val history = editBoundary?.historyPrefix ?: state.history
         val messages = if (editBoundary == null) {
@@ -2191,6 +2221,7 @@ internal class AgentAppState(
                     history = history,
                     journal = editBoundary?.journalPrefix ?: state.journal,
                     messageEdit = null,
+                    quotedMessage = null,
                 )
             } else {
                 state.copy(
@@ -2200,6 +2231,7 @@ internal class AgentAppState(
                     pendingImages = emptyList(),
                     pendingFileReferences = emptyList(),
                     messageEdit = null,
+                    quotedMessage = null,
                 )
             },
             reasoningEffort = state.reasoningEffort,
@@ -2219,6 +2251,7 @@ internal class AgentAppState(
                 input = content, pendingImages = emptyList(), pendingFileReferences = emptyList(),
                 messageEdit = MessageEditUiState(messageId, homeState.input, homeState.pendingImages,
                     homeState.pendingFileReferences, hasLaterTurns = false, preserveFollowingMessages = true),
+                quotedMessage = null,
             ))
             return
         }
@@ -2999,7 +3032,7 @@ internal class AgentAppState(
             updateConversation(
                 conversationId = conversationId,
                 state = state.copy(
-                    messages = settled.messages + UserMessageUi(id = id, content = text),
+                    messages = settled.messages + UserMessageUi(id = id, content = text, createdAt = System.currentTimeMillis()),
                     liveTurnUsage = settled.liveTurnUsage,
                 ),
             )

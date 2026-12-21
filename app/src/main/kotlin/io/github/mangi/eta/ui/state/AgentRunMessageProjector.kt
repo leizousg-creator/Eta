@@ -371,6 +371,7 @@ internal class AgentRunMessageProjector(
             content = delta,
             isStreaming = true,
             renderMarkdown = false,
+            createdAt = System.currentTimeMillis(),
         )
     }
 
@@ -959,6 +960,7 @@ internal class AgentRunMessageProjector(
                         isStreaming = false,
                         renderMarkdown = true,
                         usage = settledUsage,
+                        createdAt = System.currentTimeMillis(),
                     )
                 } else {
                     SystemNoticeMessageUi(id = id, code = notice, detail = detail, usage = settledUsage)

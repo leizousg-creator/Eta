@@ -1,5 +1,6 @@
 package io.github.mangi.eta.ui.components.chat
 
+import io.github.mangi.eta.ui.app.LocalAppearanceSettings
 import io.github.mangi.eta.agent.question.AgentUserQuestionToolCatalog
 import io.github.mangi.eta.agent.question.FormattedUserQuestionReply
 import io.github.mangi.eta.agent.question.UserQuestionPromptSpec
@@ -117,6 +118,7 @@ import top.yukonga.miuix.kmp.basic.TooltipDefaults
 import top.yukonga.miuix.kmp.basic.rememberTooltipState
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Ai
+import top.yukonga.miuix.kmp.icon.symbol.Annotation
 import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
 import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
 import top.yukonga.miuix.kmp.icon.symbol.Copy
@@ -290,6 +292,8 @@ internal fun ChatMessageItem(
     onEditGeneratedImage: ((String) -> Unit)? = null,
     questionAnswered: Boolean = false,
     onSubmitUserQuestionReply: ((UserQuestionPromptSpec, FormattedUserQuestionReply) -> Unit)? = null,
+    /** 引用追问：把整条消息原文带进输入框（assistantOverlay 场景不启用）。 */
+    onQuoteMessage: ((String, String, String) -> Unit)? = null,
 ) {
     // 文档卡等交互块用消息身份生成持久化稳定键；分支消息等无 id 场景不提供，退回临时模式。
     val parentIdentity = LocalChatMessageIdentity.current
@@ -303,6 +307,11 @@ internal fun ChatMessageItem(
             isEditing = isEditing,
             onEdit = { onEditMessage(message.id) },
             onDelete = { onDeleteMessage(message.id) },
+            onQuote = if (!assistantOverlay && onQuoteMessage != null) {
+                { onQuoteMessage.invoke(message.id, "user", message.content) }
+            } else {
+                null
+            },
             modifier = modifier,
         )
         is AgentMessageUi -> AgentMessageBlock(
@@ -319,6 +328,11 @@ internal fun ChatMessageItem(
             onRegenerate = { onRegenerateMessage(message.id) },
             onEdit = { onEditMessage(message.id) },
             onSelectCandidate = { onSelectReplyCandidate(message.id, it) },
+            onQuote = if (!assistantOverlay && onQuoteMessage != null) {
+                { onQuoteMessage.invoke(message.id, "assistant", message.content) }
+            } else {
+                null
+            },
             modifier = modifier,
         )
         is SystemNoticeMessageUi -> if (message.code == SystemNoticeCode.ContextCompaction) {
@@ -407,6 +421,7 @@ private fun UserMessageBubble(
     isEditing: Boolean,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
+    onQuote: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     @Suppress("DEPRECATION")
@@ -431,6 +446,17 @@ private fun UserMessageBubble(
     val imagePreviewer = LocalChatImagePreviewer.current
     val hasTextBubble = visiblePrompt.references.isNotEmpty() || visiblePrompt.request.isNotBlank()
     val canCopy = message.content.isNotBlank()
+    val showTimestamp = !assistantOverlay && LocalAppearanceSettings.current.showMessageTimestamp
+    val timestampText = remember(message.createdAt, showTimestamp) {
+        if (showTimestamp && message.createdAt > 0L) formatMessageTimestamp(message.createdAt) else ""
+    }
+    val editedText = stringResource(R.string.ui_edited_c36776)
+    val footerText = when {
+        timestampText.isNotEmpty() && message.isEdited -> "$timestampText · $editedText"
+        timestampText.isNotEmpty() -> timestampText
+        message.isEdited -> editedText
+        else -> ""
+    }
     val bubbleContent: @Composable () -> Unit = {
         if (visiblePrompt.references.isNotEmpty()) {
             SentFileReferenceFlow(
@@ -451,14 +477,6 @@ private fun UserMessageBubble(
                     color = MiuixTheme.colorScheme.onSurface,
                 )
             }
-        }
-        if (message.isEdited) {
-            Text(
-                text = stringResource(R.string.ui_edited_c36776),
-                style = MiuixTheme.textStyles.body2,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                modifier = Modifier.padding(top = 4.dp),
-            )
         }
     }
 
@@ -489,6 +507,16 @@ private fun UserMessageBubble(
                                     clipboardManager.setText(AnnotatedString(message.content))
                                     haptic.performHapticFeedback(HapticFeedbackType.Confirm)
                                     tooltipState.dismiss()
+                                },
+                            )
+                        }
+                        if (onQuote != null && canCopy) {
+                            MessageTooltipAction(
+                                icon = MiuixIcons.Symbol.Annotation,
+                                label = stringResource(R.string.chat_action_quote_follow_up),
+                                onClick = {
+                                    tooltipState.dismiss()
+                                    onQuote()
                                 },
                             )
                         }
@@ -562,9 +590,16 @@ private fun UserMessageBubble(
                     ) {
                         bubbleContent()
                     }
-                } else if (message.isEdited) {
+                } else if (footerText.isNotEmpty()) {
                     Text(
-                        text = stringResource(R.string.ui_edited_c36776),
+                        text = footerText,
+                        style = MiuixTheme.textStyles.footnote2,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    )
+                }
+                if (hasTextBubble && footerText.isNotEmpty()) {
+                    Text(
+                        text = footerText,
                         style = MiuixTheme.textStyles.footnote2,
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     )
@@ -812,12 +847,17 @@ private fun AgentMessageBlock(
     onRegenerate: () -> Unit,
     onEdit: () -> Unit = {},
     onSelectCandidate: (Int) -> Unit = {},
+    onQuote: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     @Suppress("DEPRECATION")
     val clipboardManager = LocalClipboardManager.current
     val haptic = LocalHapticFeedback.current
     var copied by remember(message.id) { mutableStateOf(false) }
+    val showTimestamp = !assistantOverlay && LocalAppearanceSettings.current.showMessageTimestamp
+    val timestampText = remember(message.createdAt, showTimestamp) {
+        if (showTimestamp && message.createdAt > 0L) formatMessageTimestamp(message.createdAt) else ""
+    }
     val keepStreamingMarkdown = remember(message.id) { message.isStreaming }
     DisposableEffect(retainedStreamingState) {
         retainedStreamingState?.attachContent()
@@ -911,6 +951,15 @@ private fun AgentMessageBlock(
             )
         }
 
+        if (showTimestamp && !message.isStreaming && timestampText.isNotEmpty() && revealComplete) {
+            Text(
+                text = timestampText,
+                style = MiuixTheme.textStyles.footnote2,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                modifier = Modifier.padding(top = 4.dp, bottom = 1.dp),
+            )
+        }
+
         // 回答显现完成后才出现操作行；淡入展开避免贴底滚动时整页突然跳动一行高度。
         AnimatedVisibility(
             visible = showCopyAction &&
@@ -943,6 +992,16 @@ private fun AgentMessageBlock(
                     tint = if (copied) MiuixTheme.colorScheme.primary else null,
                 )
                 if (allowSpeech) SpeechReadAloudButton(message.id, message.content)
+                if (onQuote != null) {
+                    TooltipBox(text = stringResource(R.string.chat_action_quote_follow_up), enabled = messageActionsEnabled) {
+                        AnswerActionButton(
+                            icon = MiuixIcons.Symbol.Annotation,
+                            contentDescription = stringResource(R.string.chat_action_quote_follow_up),
+                            onClick = onQuote,
+                            enabled = messageActionsEnabled,
+                        )
+                    }
+                }
                 if (showMessageActions) {
                     if (message.characterEditable) {
                         TooltipBox(

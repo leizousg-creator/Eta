@@ -1158,6 +1158,9 @@ fun AgentAppRoot(
                             is AgentHomeAction.HistoryViewportChanged -> agentState.updateHistoryViewport(action.atLatest)
                             AgentHomeAction.RetryConversationLoad -> agentState.retryConversationLoad()
                             is AgentHomeAction.ModelSelected -> agentState.selectModel(action.modelId)
+                            is AgentHomeAction.QuoteMessage ->
+                                agentState.quoteMessage(action.messageId, action.role, action.content)
+                            is AgentHomeAction.ClearQuotedMessage -> agentState.clearQuotedMessage()
                             is AgentHomeAction.SubmitMessage -> {
                                 requestExecutionNotifications()
                                 action.onResult(

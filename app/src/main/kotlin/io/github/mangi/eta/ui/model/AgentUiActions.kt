@@ -9,6 +9,8 @@ sealed interface AgentHomeAction {
     data object CompactContext : AgentHomeAction
     data class ReasoningEffortChanged(val effort: ReasoningEffort) : AgentHomeAction
     data class ModelSelected(val modelId: String) : AgentHomeAction
+    data class QuoteMessage(val messageId: String, val role: String, val content: String) : AgentHomeAction
+    data object ClearQuotedMessage : AgentHomeAction
     data class SubmitMessage(val text: String, val onResult: (Boolean) -> Unit = {}, val isFormSubmission: Boolean = false) : AgentHomeAction
     data class InterruptAndSubmitMessage(val text: String, val onResult: (Boolean) -> Unit = {}) : AgentHomeAction
     data class SteerQueuedMessage(val id: String) : AgentHomeAction

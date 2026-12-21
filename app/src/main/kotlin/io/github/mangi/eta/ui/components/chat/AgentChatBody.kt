@@ -108,6 +108,7 @@ import io.github.mangi.eta.ui.model.MessageEditUiState
 import io.github.mangi.eta.ui.model.PendingFileReferenceUi
 import io.github.mangi.eta.ui.model.PendingImageUi
 import io.github.mangi.eta.ui.model.QueuedMessageUi
+import io.github.mangi.eta.ui.model.QuotedMessageUi
 import io.github.mangi.eta.ui.model.SessionStatsPrefixState
 import io.github.mangi.eta.ui.model.SystemNoticeCode
 import io.github.mangi.eta.ui.model.SystemNoticeMessageUi
@@ -184,6 +185,9 @@ internal fun AgentChatBody(
     inputSyncVersion: Int = 0,
     focusInputOnSync: Boolean = true,
     messageEdit: MessageEditUiState?,
+    quotedMessage: QuotedMessageUi? = null,
+    onQuoteMessage: ((String, String, String) -> Unit)? = null,
+    onClearQuotedMessage: () -> Unit = {},
     onReasoningEffortChange: (ReasoningEffort) -> Unit,
     onCompactContext: () -> Unit,
     canCompactContext: Boolean,
@@ -397,6 +401,10 @@ internal fun AgentChatBody(
                 inputSyncVersion = inputSyncVersion,
                 focusInputOnSync = focusInputOnSync,
                 messageEdit = messageEdit,
+                quotedMessage = quotedMessage,
+                onClearQuotedMessage = onClearQuotedMessage,
+                onQuoteMessage = onQuoteMessage,
+                answeredQuestionIds = answeredQuestionIds,
                 showEmptySuggestions = !isKeyboardVisible,
                 keepBottomAnchored = keepBottomAnchored,
                 onBottomAnchorChanged = { keepBottomAnchored = it },
@@ -514,6 +522,10 @@ private fun AgentChatScaffold(
     inputSyncVersion: Int,
     focusInputOnSync: Boolean,
     messageEdit: MessageEditUiState?,
+    quotedMessage: QuotedMessageUi?,
+    onClearQuotedMessage: () -> Unit,
+    onQuoteMessage: ((String, String, String) -> Unit)?,
+    answeredQuestionIds: Set<String>,
     showEmptySuggestions: Boolean,
     keepBottomAnchored: Boolean,
     onBottomAnchorChanged: (Boolean) -> Unit,
@@ -586,6 +598,8 @@ private fun AgentChatScaffold(
                 inputSyncVersion = inputSyncVersion,
                 focusInputOnSync = focusInputOnSync,
                 messageEdit = messageEdit,
+                quotedMessage = quotedMessage,
+                onClearQuotedMessage = onClearQuotedMessage,
                 glassBackdrop = chatBackdrop,
                 onSubmit = onSubmit,
                 onInterruptAndSubmit = onInterruptAndSubmit,
@@ -657,6 +671,9 @@ private fun AgentChatScaffold(
                     historyLoadState = historyLoadState,
                     onLoadEarlierMessages = onLoadEarlierMessages,
                     onHistoryViewportChanged = onHistoryViewportChanged,
+                    onQuoteMessage = onQuoteMessage,
+                    answeredQuestionIds = answeredQuestionIds,
+                    onSubmit = onSubmit,
                     modifier = Modifier.fillMaxSize(),
                 )
             }
@@ -694,6 +711,9 @@ internal fun AgentConversationMessages(
     historyLoadState: ConversationHistoryLoadState = ConversationHistoryLoadState.Idle,
     onLoadEarlierMessages: () -> Unit = {},
     onHistoryViewportChanged: (Boolean) -> Unit = {},
+    onQuoteMessage: ((String, String, String) -> Unit)? = null,
+    answeredQuestionIds: Set<String> = emptySet(),
+    onSubmit: (String) -> Boolean = { false },
     modifier: Modifier = Modifier,
 ) {
     // 上一版条目只作复用比对，不参与组合观察。
@@ -1053,13 +1073,14 @@ internal fun AgentConversationMessages(
                                 onRegenerateMessage = onRegenerateMessage,
                                 onSelectReplyCandidate = onSelectReplyCandidate,
                                 onEditGeneratedImage = if (!assistantOverlay) onEditGeneratedImage else null,
+                                onQuoteMessage = if (!assistantOverlay) {
+                                    { id, role, content -> onQuoteMessage?.invoke(id, role, content) }
+                                } else {
+                                    null
+                                },
                                 questionAnswered = message.id in answeredQuestionIds,
                                 onSubmitUserQuestionReply = if (!assistantOverlay) {
-                                    { _, reply ->
-                                        sentFromKeyboard = true
-                                        keepBottomAnchored = true
-                                        onSubmit(reply.messageToAgent)
-                                    }
+                                    { _, reply -> onSubmit(reply.messageToAgent) }
                                 } else {
                                     null
                                 },
@@ -1313,6 +1334,8 @@ internal fun AgentChatBottomBar(
     inputSyncVersion: Int,
     focusInputOnSync: Boolean,
     messageEdit: MessageEditUiState?,
+    quotedMessage: QuotedMessageUi? = null,
+    onClearQuotedMessage: () -> Unit = {},
     glassBackdrop: Backdrop?,
     onSubmit: (String) -> Boolean,
     onInterruptAndSubmit: (String) -> Boolean,
@@ -1412,6 +1435,8 @@ internal fun AgentChatBottomBar(
                         availableReasoningEfforts = availableReasoningEfforts,
                         pendingImages = pendingImages,
                         pendingFileReferences = pendingFileReferences,
+                        quotedMessage = quotedMessage,
+                        onClearQuotedMessage = onClearQuotedMessage,
                         queuedMessages = queuedMessages,
                         inputSyncVersion = inputSyncVersion,
                         focusInputOnSync = focusInputOnSync,

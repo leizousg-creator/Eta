@@ -286,6 +286,14 @@ internal fun AppearanceSettingsScreen(onBack: () -> Unit) {
                         update { current -> current.copy(progressiveBlurEnabled = enabled) }
                     },
                 )
+                SwitchPreference(
+                    title = stringResource(R.string.chat_message_time_setting),
+                    summary = stringResource(R.string.chat_message_time_setting_summary),
+                    checked = appearance.showMessageTimestamp,
+                    onCheckedChange = { enabled ->
+                        update { current -> current.copy(showMessageTimestamp = enabled) }
+                    },
+                )
                 ArrowPreference(
                     title = stringResource(R.string.appearance_density_scale),
                     summary = stringResource(R.string.appearance_density_scale_summary),
