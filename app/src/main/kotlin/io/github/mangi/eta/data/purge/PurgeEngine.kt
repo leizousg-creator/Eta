@@ -261,23 +261,98 @@ internal object PurgeBridge {
     @Volatile
     private var appContext: Context? = null
 
+    @Volatile
+    private var packFromOverride: Boolean = false
+
+    private fun stateFile(app: Context): File = File(app.filesDir, "purge/state.json")
+    private fun overridePackFile(app: Context): File = File(app.filesDir, "purge/patches.json")
+    private fun backupDir(app: Context): File = File(app.filesDir, "purge/backups")
+
+    private fun bundledPackRaw(app: Context): String = runCatching {
+        app.assets.open("purge/patches.json").use { it.readBytes().toString(Charsets.UTF_8) }
+    }.getOrDefault("[]")
+
+    /** 当前生效规则包原文：存在上游同步覆盖包时用覆盖包，否则用内嵌包。 */
+    fun rulePackRaw(context: Context): String {
+        val app = context.applicationContext
+        val file = overridePackFile(app)
+        if (file.exists()) {
+            runCatching { file.readText(Charsets.UTF_8) }.getOrNull()
+                ?.takeIf { it.isNotBlank() }?.let { return it }
+        }
+        return bundledPackRaw(app)
+    }
+
     fun init(context: Context) {
         val app = context.applicationContext
         appContext = app
         if (engine == null) {
-            val rules = runCatching {
-                app.assets.open("purge/patches.json").use { it.readBytes().toString(Charsets.UTF_8) }
-            }.map(PurgeRuleCatalog::parse).getOrDefault(emptyList())
-            engine = PurgeEngine(
-                rules = rules,
-                stateFile = File(app.filesDir, "purge/state.json"),
-            )
+            engine = buildEngine(app)
         }
+    }
+
+    private fun buildEngine(app: Context): PurgeEngine {
+        val override = overridePackFile(app)
+        val hasOverride = override.exists() && runCatching { override.readText().isNotBlank() }.getOrDefault(false)
+        packFromOverride = hasOverride
+        val raw = if (hasOverride) runCatching { override.readText(Charsets.UTF_8) }.getOrDefault("[]") else bundledPackRaw(app)
+        return PurgeEngine(
+            rules = PurgeRuleCatalog.parse(raw),
+            stateFile = stateFile(app),
+        )
     }
 
     fun isReady(): Boolean = engine != null
 
     fun snapshot(): PurgeSnapshot? = engine?.snapshot()
+
+    /** 规则包来源描述：内嵌 56 条 / 上游同步覆盖包。 */
+    fun rulePackDescription(): String =
+        if (packFromOverride) "已合并上游同步规则（覆盖包）" else "内置规则包（eta-purge ${PurgeRuleCatalog.RULES_SOURCE_VERSION}）"
+
+    fun isUsingOverridePack(): Boolean = packFromOverride
+
+    /**
+     * 写入新的规则包覆盖文件并重载引擎：
+     * 旧覆盖包（或首次覆盖前的内嵌包）先备份到 files/purge/backups/，再原子替换。
+     */
+    fun applyRulePack(context: Context, packJson: String): Boolean {
+        val app = context.applicationContext
+        return runCatching {
+            val target = overridePackFile(app)
+            target.parentFile?.mkdirs()
+            // 备份当前生效包
+            val backup = File(backupDir(app), "patches-" + System.currentTimeMillis() + ".json")
+            backup.parentFile?.mkdirs()
+            backup.writeText(rulePackRaw(app), Charsets.UTF_8)
+            val temp = File(target.parentFile, "${target.name}.tmp")
+            temp.writeText(packJson, Charsets.UTF_8)
+            if (!temp.renameTo(target)) {
+                target.writeText(packJson, Charsets.UTF_8)
+                temp.delete()
+            }
+            // 清理过旧备份，仅保留最近 5 份
+            backupDir(app).listFiles()?.sortedByDescending { it.name }?.drop(5)?.forEach { it.delete() }
+            engine = buildEngine(app)
+            true
+        }.getOrDefault(false)
+    }
+
+    /** 移除覆盖包，回到内嵌 56 条规则包。 */
+    fun resetRulePack(context: Context): Boolean {
+        val app = context.applicationContext
+        return runCatching {
+            val target = overridePackFile(app)
+            if (target.exists()) {
+                val backup = File(backupDir(app), "patches-reset-" + System.currentTimeMillis() + ".json")
+                backup.parentFile?.mkdirs()
+                backup.writeText(target.readText(Charsets.UTF_8), Charsets.UTF_8)
+                target.delete()
+            }
+            engine = buildEngine(app)
+            true
+        }.getOrDefault(false)
+    }
 
     fun applyToSystemText(text: String): String = engine?.applyToSystemText(text) ?: text
 

@@ -16,6 +16,8 @@ import io.github.mangi.eta.data.promptkit.PromptKitManifest
 import io.github.mangi.eta.data.purge.PurgeBridge
 import io.github.mangi.eta.data.purge.PurgeRuleCatalog
 import io.github.mangi.eta.data.purge.PurgeSnapshot
+import io.github.mangi.eta.data.purge.PurgeUpstream
+import io.github.mangi.eta.data.purge.PurgeUpstreamStatus
 import io.github.mangi.eta.ui.components.ScaffoldPage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -42,6 +44,9 @@ internal fun PurgeScreen(
     val scope = rememberCoroutineScope()
     var snapshot by remember { mutableStateOf(PurgeBridge.snapshot()) }
     var notice by remember { mutableStateOf<String?>(null) }
+    var upstream by remember { mutableStateOf(PurgeUpstream.load(context)) }
+    var upstreamBusy by remember { mutableStateOf(false) }
+    var usingOverride by remember { mutableStateOf(PurgeBridge.isUsingOverridePack()) }
     val promptKitStatus = remember { mutableStateOf(PromptKitBridge.statusLine()) }
     val purgePromptEnabled = remember {
         mutableStateOf(
@@ -80,7 +85,86 @@ internal fun PurgeScreen(
                     BasicComponent(
                         title = "规则包",
                         summary = "${snap.cleanRuleCount} 项清洗补丁 + ${snap.injectRuleCount} 项注入 · " +
-                            "来源 eta-purge ${PurgeRuleCatalog.RULES_SOURCE_VERSION}（内嵌于 APK）",
+                            PurgeBridge.rulePackDescription() + "（eta-purge ${PurgeRuleCatalog.RULES_SOURCE_VERSION}）",
+                    )
+                }
+            }
+        }
+
+        item(key = "purge_upstream_title") { SmallTitle("上游规则（dsh-purge）") }
+        item(key = "purge_upstream") {
+            PurgeCard {
+                BasicComponent(
+                    title = "上游基线",
+                    summary = PurgeUpstream.REPO + " · 基线 ${PurgeUpstream.BASELINE_VERSION} · " +
+                        "规则包：${PurgeBridge.rulePackDescription()}",
+                )
+                BasicComponent(
+                    title = if (upstreamBusy) "处理中…" else "检测上游规则更新",
+                    summary = if (upstream.ok && upstream.latestVersion.isNotBlank()) {
+                        "${upstream.summaryLine()} · 上游最新 ${upstream.latestVersion}" +
+                            if (upstream.latestCommit.isNotBlank()) " · 提交 ${upstream.latestCommit.take(7)}" else ""
+                    } else {
+                        upstream.summaryLine() + "（需联网访问 GitHub API）"
+                    },
+                    enabled = !upstreamBusy,
+                    onClick = {
+                        scope.launch {
+                            upstreamBusy = true
+                            upstream = withContext(Dispatchers.IO) {
+                                runCatching { PurgeUpstream.check(context) }
+                                    .getOrElse { PurgeUpstreamStatus(ok = false, error = it.javaClass.simpleName, checkedAt = System.currentTimeMillis()) }
+                            }
+                            upstreamBusy = false
+                            notice = upstream.summaryLine()
+                        }
+                    },
+                )
+                if (upstream.needsUpdate && !upstreamBusy) {
+                    BasicComponent(
+                        title = "同步上游规则",
+                        summary = "下载 dsh-purge 补丁源码并抽取文本替换对，只并入能命中 Eta 提示词的新规则；" +
+                            "先备份旧规则包再写入覆盖包并立即生效",
+                        onClick = {
+                            scope.launch {
+                                upstreamBusy = true
+                                val result = withContext(Dispatchers.IO) {
+                                    runCatching { PurgeUpstream.apply(context) }.getOrNull()
+                                }
+                                upstreamBusy = false
+                                if (result == null) {
+                                    notice = "同步失败：未知异常"
+                                } else if (!result.ok) {
+                                    notice = "同步失败：${result.error}"
+                                } else {
+                                    notice = result.summary
+                                    usingOverride = PurgeBridge.isUsingOverridePack()
+                                    refresh()
+                                }
+                                upstream = PurgeUpstream.load(context)
+                            }
+                        },
+                    )
+                }
+                if (usingOverride && !upstreamBusy) {
+                    BasicComponent(
+                        title = "恢复内置规则包",
+                        summary = "移除上游同步覆盖包，回到内嵌 56 条规则（旧包备份到 files/purge/backups/）",
+                        onClick = {
+                            scope.launch {
+                                val ok = withContext(Dispatchers.IO) { PurgeBridge.resetRulePack(context) }
+                                usingOverride = PurgeBridge.isUsingOverridePack()
+                                refresh()
+                                notice = if (ok) "已恢复内置规则包" else "恢复失败"
+                            }
+                        },
+                    )
+                }
+                if (upstream.appliedVersion.isNotBlank()) {
+                    BasicComponent(
+                        title = "上次同步记录",
+                        summary = "已同步上游 ${upstream.appliedVersion} · 新增 ${upstream.appliedAdded} 条 · " +
+                            formatEpochTime(upstream.appliedAt),
                     )
                 }
             }
@@ -305,4 +389,10 @@ private fun PurgeCard(content: @Composable () -> Unit) {
     ) {
         content()
     }
+}
+
+private fun formatEpochTime(epochMillis: Long): String {
+    if (epochMillis <= 0L) return "—"
+    val fmt = java.text.SimpleDateFormat("MM-dd HH:mm", java.util.Locale.getDefault())
+    return fmt.format(java.util.Date(epochMillis))
 }
