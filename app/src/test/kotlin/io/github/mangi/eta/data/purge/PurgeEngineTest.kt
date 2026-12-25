@@ -154,6 +154,35 @@ class PurgeEngineTest {
     }
 
     @Test
+    fun behaviorRetryFlagsDefaultOnAndPersist() {
+        val dir = File.createTempFile("purge-retry", "").let { file ->
+            file.delete()
+            file.mkdirs()
+            file
+        }
+        try {
+            val stateFile = File(dir, "state.json")
+            val first = bundledEngine(stateFile)
+            val defaults = first.snapshot()
+            assertTrue(defaults.refusalRetry)
+            assertTrue(defaults.continueRetry)
+            first.setRefusalRetry(false)
+
+            val second = bundledEngine(stateFile)
+            assertFalse(second.refusalRetryEnabled())
+            assertTrue(second.continueRetryEnabled())
+            second.setContinueRetry(false)
+
+            val third = bundledEngine(stateFile)
+            assertFalse(third.refusalRetryEnabled())
+            assertFalse(third.continueRetryEnabled())
+            assertTrue(third.isMasterEnabled())
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
     fun setAllRulesEnabledTogglesEverything() {
         val engine = bundledEngine()
         engine.setAllRulesEnabled(false)

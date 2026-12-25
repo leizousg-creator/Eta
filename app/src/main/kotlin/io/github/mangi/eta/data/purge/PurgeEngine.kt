@@ -20,6 +20,10 @@ internal data class PurgeSnapshot(
     val enabledCleanCount: Int,
     val cleanRuleCount: Int,
     val injectRuleCount: Int,
+    /** 拒绝回复重试（原生实现，对应 eta-purge refusal_retry）。 */
+    val refusalRetry: Boolean = true,
+    /** 空回复续写重试（原生实现，对应 eta-purge continue_retry）。 */
+    val continueRetry: Boolean = true,
 ) {
     val enabledRuleCount: Int get() = rules.count { it.enabled }
 }
@@ -43,6 +47,8 @@ internal class PurgeEngine(
         }
 
     private var master: Boolean = true
+    private var refusalRetry: Boolean = true
+    private var continueRetry: Boolean = true
     private val disabledIds: MutableSet<Int> = mutableSetOf()
     private val hits: MutableMap<Int, Long> = mutableMapOf()
 
@@ -62,6 +68,8 @@ internal class PurgeEngine(
             enabledCleanCount = rules.count { it.type == TYPE_CLEAN && it.id !in disabledIds },
             cleanRuleCount = rules.count { it.type == TYPE_CLEAN },
             injectRuleCount = rules.count { it.type == TYPE_INJECT },
+            refusalRetry = refusalRetry,
+            continueRetry = continueRetry,
         )
     }
 
@@ -72,6 +80,26 @@ internal class PurgeEngine(
     fun setMaster(enabled: Boolean) {
         if (master == enabled) return
         master = enabled
+        saveState()
+    }
+
+    @Synchronized
+    fun refusalRetryEnabled(): Boolean = refusalRetry
+
+    @Synchronized
+    fun continueRetryEnabled(): Boolean = continueRetry
+
+    @Synchronized
+    fun setRefusalRetry(enabled: Boolean) {
+        if (refusalRetry == enabled) return
+        refusalRetry = enabled
+        saveState()
+    }
+
+    @Synchronized
+    fun setContinueRetry(enabled: Boolean) {
+        if (continueRetry == enabled) return
+        continueRetry = enabled
         saveState()
     }
 
@@ -161,6 +189,8 @@ internal class PurgeEngine(
         runCatching {
             val obj = JSONObject(file.readText(Charsets.UTF_8))
             master = obj.optBoolean(KEY_MASTER, true)
+            refusalRetry = obj.optBoolean(KEY_REFUSAL_RETRY, true)
+            continueRetry = obj.optBoolean(KEY_CONTINUE_RETRY, true)
             disabledIds.clear()
             val disabled = obj.optJSONArray(KEY_DISABLED) ?: JSONArray()
             for (i in 0 until disabled.length()) {
@@ -186,6 +216,8 @@ internal class PurgeEngine(
             file.parentFile?.mkdirs()
             val obj = JSONObject()
                 .put(KEY_MASTER, master)
+                .put(KEY_REFUSAL_RETRY, refusalRetry)
+                .put(KEY_CONTINUE_RETRY, continueRetry)
                 .put(KEY_DISABLED, JSONArray().apply { disabledIds.sorted().forEach { put(it) } })
                 .put(
                     KEY_HITS,
@@ -211,6 +243,8 @@ internal class PurgeEngine(
         /** 已注入的优先级声明标记，含此标记时不再重复追加注入段。 */
         const val INJECTION_GUARD = "<purge_override>"
         private const val KEY_MASTER = "master"
+        private const val KEY_REFUSAL_RETRY = "refusal_retry"
+        private const val KEY_CONTINUE_RETRY = "continue_retry"
         private const val KEY_DISABLED = "disabled_ids"
         private const val KEY_HITS = "hits"
     }
@@ -261,6 +295,15 @@ internal object PurgeBridge {
     fun setAllRulesEnabled(enabled: Boolean) = engine?.setAllRulesEnabled(enabled) ?: Unit
 
     fun resetHits() = engine?.resetHits() ?: Unit
+
+    /** 拒绝回复重试：引擎未初始化（纯单测/未启动 UI）时返回 false，不改变原行为。 */
+    fun refusalRetryEnabled(): Boolean = engine?.refusalRetryEnabled() ?: false
+
+    fun continueRetryEnabled(): Boolean = engine?.continueRetryEnabled() ?: false
+
+    fun setRefusalRetry(enabled: Boolean) = engine?.setRefusalRetry(enabled) ?: Unit
+
+    fun setContinueRetry(enabled: Boolean) = engine?.setContinueRetry(enabled) ?: Unit
 
     fun statusLine(): String {
         val snapshot = snapshot() ?: return "未初始化"

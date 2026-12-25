@@ -142,6 +142,55 @@ internal fun PurgeScreen(
             }
         }
 
+        item(key = "purge_retry_title") { SmallTitle("行为重试（原生）") }
+        item(key = "purge_retry") {
+            PurgeCard {
+                val snap = currentSnapshot()
+                BasicComponent(
+                    title = "拒绝回复重试",
+                    summary = "回复被判为拒绝（内容过滤或开头是拒答套话）时，自动追加引导并重试一次；" +
+                        "当前：${if (snap?.refusalRetry == true) "开" else "关"}",
+                    enabled = snap?.master == true,
+                    onClick = {
+                        PurgeBridge.setRefusalRetry(snap?.refusalRetry != true)
+                        refresh()
+                    },
+                    endActions = {
+                        Switch(
+                            checked = snap?.refusalRetry == true,
+                            onCheckedChange = { value ->
+                                PurgeBridge.setRefusalRetry(value)
+                                refresh()
+                            },
+                            enabled = snap?.master == true,
+                            modifier = Modifier.align(Alignment.CenterVertically),
+                        )
+                    },
+                )
+                BasicComponent(
+                    title = "空回复续写重试",
+                    summary = "模型返回空正文且没有工具调用时，自动追加续写引导并重试一次；" +
+                        "当前：${if (snap?.continueRetry == true) "开" else "关"}",
+                    enabled = snap?.master == true,
+                    onClick = {
+                        PurgeBridge.setContinueRetry(snap?.continueRetry != true)
+                        refresh()
+                    },
+                    endActions = {
+                        Switch(
+                            checked = snap?.continueRetry == true,
+                            onCheckedChange = { value ->
+                                PurgeBridge.setContinueRetry(value)
+                                refresh()
+                            },
+                            enabled = snap?.master == true,
+                            modifier = Modifier.align(Alignment.CenterVertically),
+                        )
+                    },
+                )
+            }
+        }
+
         item(key = "purge_prompt_title") { SmallTitle("破甲提示词") }
         item(key = "purge_prompt") {
             PurgeCard {
