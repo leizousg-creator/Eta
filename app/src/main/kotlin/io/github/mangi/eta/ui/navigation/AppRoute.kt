@@ -76,6 +76,10 @@ sealed interface AppRoute : NavKey {
     @Serializable
     data object PromptKit : AppRoute
 
+    /** ETA-FORK: 破甲规则（eta-purge 56 项清洗补丁与命中统计）。 */
+    @Serializable
+    data object Purge : AppRoute
+
     /** ETA-FORK: 出站改写（发送前按规则替换正文里的词）。 */
     @Serializable
     data object OutboundRewrite : AppRoute

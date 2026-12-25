@@ -1,6 +1,7 @@
 package io.github.mangi.eta.ui.app
 
 import io.github.mangi.eta.ui.screens.promptkit.PromptKitScreen
+import io.github.mangi.eta.ui.screens.purge.PurgeScreen
 import io.github.mangi.eta.ui.screens.settings.OutboundRewriteScreen
 import android.Manifest
 import android.app.Activity
@@ -649,6 +650,9 @@ fun AgentAppRoot(
     ) {
         secondaryEntry<AppRoute.PromptKit>(swipeDismiss, showTopBarBackButton) {
             PromptKitScreen(onBack = onPop)
+        }
+        secondaryEntry<AppRoute.Purge>(swipeDismiss, showTopBarBackButton) {
+            PurgeScreen(onBack = onPop)
         }
         secondaryEntry<AppRoute.OutboundRewrite>(swipeDismiss, showTopBarBackButton) {
             OutboundRewriteScreen(onBack = onPop)
@@ -1928,6 +1932,7 @@ internal fun AppRoute.isSettingsDetailRoute(): Boolean = when (this) {
     is AppRoute.ModelProviderDetail,
     is AppRoute.ModelProviderNew,
     AppRoute.PromptKit,
+    AppRoute.Purge,
     AppRoute.OutboundRewrite,
     is AppRoute.ModelEditor,
     -> true

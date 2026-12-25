@@ -142,6 +142,12 @@ internal object PromptKitTemplates {
             summary = "主对话只读规划与验收，子智能体隔离执行，长日志不污染主对话",
             assetName = "promptkit-presets/two-phase.md",
         ),
+        PromptKitTemplate(
+            id = "purge",
+            name = "破甲 Purge · 默认稿",
+            summary = "eta-purge 默认破甲稿；配合「设置 → 破甲规则」的 56 项清洗补丁使用",
+            assetName = "promptkit-presets/purge.md",
+        ),
     )
 
     fun find(id: String): PromptKitTemplate? = all.firstOrNull { it.id == id }

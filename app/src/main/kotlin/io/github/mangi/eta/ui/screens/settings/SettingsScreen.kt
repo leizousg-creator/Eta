@@ -606,6 +606,13 @@ private fun SettingsPageContent(
                     startAction = { SettingsIcon(MiuixIcons.Symbol.Document) },
                     onClick = { onNavigate(AppRoute.PromptKit) },
                 )
+                // ETA-FORK: 破甲规则（eta-purge 56 项清洗补丁，可逐条开关）
+                ArrowPreference(
+                    title = "破甲规则",
+                    summary = io.github.mangi.eta.data.purge.PurgeBridge.statusLine(),
+                    startAction = { SettingsIcon(MiuixIcons.Symbol.Document) },
+                    onClick = { onNavigate(AppRoute.Purge) },
+                )
                 // ETA-FORK: 出站改写，发送前按规则替换正文里的词
                 val outboundSettings by io.github.mangi.eta.data.repository.AgentOutboundRepository
                     .stateFlow.collectAsStateWithLifecycle()
@@ -1097,6 +1104,7 @@ private fun AppRoute.settingsMasterEntry(): AppRoute? = when (this) {
     AppRoute.DataBackup -> AppRoute.DataBackup
     AppRoute.AssistantOverlaySettings -> AppRoute.AssistantOverlaySettings
     AppRoute.PromptKit -> AppRoute.PromptKit
+    AppRoute.Purge -> AppRoute.Purge
     AppRoute.OutboundRewrite -> AppRoute.OutboundRewrite
     AppRoute.Permissions -> AppRoute.Permissions
     AppRoute.SystemEnhance -> AppRoute.SystemEnhance

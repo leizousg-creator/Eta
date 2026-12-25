@@ -48,6 +48,8 @@ class EtaApp : Application(), XposedServiceHelper.OnServiceListener {
         McpServerHostSettingsRepository.init(this)
         // ETA-FORK: 提示词包存储
         io.github.mangi.eta.data.promptkit.PromptKitBridge.init(this)
+        // ETA-FORK: 破甲规则引擎（56 项清洗补丁 + 优先级声明）
+        io.github.mangi.eta.data.purge.PurgeBridge.init(this)
         // ETA-FORK: 审批需要 Application 上下文，档位快照供工具执行线程同步读取
         AgentApprovalBroker.initialize(this)
         applicationScope.launch {

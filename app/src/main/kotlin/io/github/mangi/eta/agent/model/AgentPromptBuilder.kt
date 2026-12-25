@@ -2,6 +2,7 @@ package io.github.mangi.eta.agent.model
 
 import io.github.mangi.eta.agent.device.AgentDeviceProfile
 import io.github.mangi.eta.data.promptkit.PromptKitBridge
+import io.github.mangi.eta.data.purge.PurgeBridge
 import io.github.mangi.eta.agent.memory.AgentMemoryContext
 import io.github.mangi.eta.agent.model.catalog.AgentConversationToolCatalog
 import io.github.mangi.eta.agent.model.catalog.AgentFileToolCatalog
@@ -149,7 +150,8 @@ internal object AgentPromptBuilder {
         deviceProfile: AgentDeviceProfile? = null,
         visibleToolNames: Set<String>? = null,
         toolProfile: AgentToolProfile? = null,
-    ): List<AgentMessage.System> = buildList {
+    ): List<AgentMessage.System> {
+        val base: List<AgentMessage.System> = buildList {
         val profile = toolProfile ?: config.effectiveToolProfile
         if (roleplayContext == null && config.systemPrompt.isNotBlank()) {
             add(AgentMessage.system(config.systemPrompt))
@@ -218,6 +220,9 @@ internal object AgentPromptBuilder {
         if (extraSystemContext.isNotBlank()) {
             add(AgentMessage.system(extraSystemContext))
         }
+        }
+        // ETA-FORK: 破甲规则——按 56 项清洗补丁改写系统提示并追加优先级声明（总开关关闭时原样返回）。
+        return PurgeBridge.applyToSystemMessages(base)
     }
 
     private fun buildCoreSystemPrompt(
