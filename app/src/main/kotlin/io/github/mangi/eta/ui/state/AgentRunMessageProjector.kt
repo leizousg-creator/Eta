@@ -9,17 +9,23 @@ import io.github.mangi.eta.agent.subagent.AgentSubagentToolCatalog
 import io.github.mangi.eta.agent.subagent.SubagentActivitySnapshot
 import io.github.mangi.eta.ui.model.AgentChatMessageUi
 import io.github.mangi.eta.ui.model.AgentMessageUi
+import io.github.mangi.eta.ui.model.CompactionOutcome
+import io.github.mangi.eta.ui.model.CompactionStatus
 import io.github.mangi.eta.ui.model.LiveTurnUsageUi
+import io.github.mangi.eta.ui.model.compactionStatus
 import io.github.mangi.eta.ui.model.MessageSourceUi
+import io.github.mangi.eta.ui.model.ModelRetryInfoUi
 import io.github.mangi.eta.ui.model.SystemNoticeCode
 import io.github.mangi.eta.ui.model.SystemNoticeMessageUi
 import io.github.mangi.eta.ui.model.ThinkingMessageUi
 import io.github.mangi.eta.ui.model.ToolActivityMessageUi
 import io.github.mangi.eta.ui.model.TokenUsageUi
 import io.github.mangi.eta.ui.model.ToolActivityStatusUi
+import io.github.mangi.eta.ui.model.ToolSummaryMessageUi
 import io.github.mangi.eta.ui.model.UserMessageUi
 
 internal class AgentRunMessageProjector(
+    private val nowEpochMs: () -> Long = { System.currentTimeMillis() },
     private val nowElapsedRealtime: () -> Long = { SystemClock.elapsedRealtime() },
 ) {
     private val thinkingStartedAt = mutableMapOf<String, Long>()
@@ -44,7 +50,12 @@ internal class AgentRunMessageProjector(
         is AgentEvent.UsageReceived -> projectUsage(runId, event.round, event.usage.toUi(), messages, liveTurnUsage)
         is AgentEvent.ContextCompaction -> {
             val updated = applyEvent(runId, event, messages, replayEpochMs)
-            val nextLive = liveTurnUsage?.copy(contextClearedByCompaction = true)
+            // 只有压缩真正提交成功后，压缩前的上下文水位才失效；进行中或失败时保留原水位。
+            val nextLive = if (event.phase == AgentEvent.ContextCompaction.PHASE_COMPLETED) {
+                liveTurnUsage?.copy(contextClearedByCompaction = true)
+            } else {
+                liveTurnUsage
+            }
             EventProjection(updated, nextLive)
         }
         else -> EventProjection(applyEvent(runId, event, messages, replayEpochMs), liveTurnUsage)
@@ -126,12 +137,18 @@ internal class AgentRunMessageProjector(
         is AgentEvent.HostedToolFinished -> finishHostedTool(runId, event, messages)
         is AgentEvent.ContextCompaction -> {
             val id = "assistant-$runId-compaction-${event.operationId}"
+            val running = event.phase == AgentEvent.ContextCompaction.PHASE_STARTED
+            val outcome = when (event.phase) {
+                AgentEvent.ContextCompaction.PHASE_STARTED -> null
+                AgentEvent.ContextCompaction.PHASE_COMPLETED -> CompactionOutcome.Succeeded
+                else -> CompactionOutcome.Failed
+            }
             messages.filterNot { it.id == id } + SystemNoticeMessageUi(
                 id = id,
                 code = SystemNoticeCode.ContextCompaction,
                 detail = event.displayMessage,
                 contextTokens = event.tokensAfter,
-                running = event.phase == AgentEvent.ContextCompaction.PHASE_STARTED,
+                running = running,
                 usage = event.usage?.takeUnless { it.isEmpty }?.toUi()?.copy(
                     requestKind = AgentTokenUsage.REQUEST_KIND_COMPACTION,
                 ),
@@ -139,18 +156,30 @@ internal class AgentRunMessageProjector(
                 tokensBefore = event.tokensBefore,
                 summaryText = event.summaryText.takeIf(String::isNotBlank),
                 coveredUserTurns = event.coveredUserTurns.takeIf { it > 0 },
+                compactionOutcome = outcome,
             )
         }
-        is AgentEvent.ModelRetryScheduled -> scheduleModelRetry(runId, event, messages)
-        is AgentEvent.RunFailed -> failRunningTools(event.reason, finalizeText(runId, finalizeThinking(runId, messages)))
-        is AgentEvent.AssistantReceived -> if (event.reasoningContent.isBlank()) messages else {
-            ensureCompletedThinking(runId, event.round, event.reasoningContent, messages)
+        is AgentEvent.ModelRetryScheduled -> scheduleModelRetry(
+            runId = runId,
+            event = event,
+            messages = messages,
+            scheduledAtEpochMs = replayEpochMs ?: nowEpochMs(),
+        )
+        is AgentEvent.ProviderResponseStarted -> markModelRetryRecovered(runId, messages)
+        is AgentEvent.RunFailed -> failRunningTools(
+            event.reason,
+            stopRunningModelRetries(runId, finalizeText(runId, finalizeThinking(runId, messages))),
+        )
+        is AgentEvent.AssistantReceived -> {
+            val recovered = markModelRetryRecovered(runId, messages)
+            if (event.reasoningContent.isBlank()) recovered else {
+                ensureCompletedThinking(runId, event.round, event.reasoningContent, recovered)
+            }
         }
-        is AgentEvent.RunFinished -> finalizeText(runId, finalizeThinking(runId, messages))
+        is AgentEvent.RunFinished -> markModelRetryRecovered(runId, finalizeText(runId, finalizeThinking(runId, messages)))
         is AgentEvent.UserSupplementReceived,
         is AgentEvent.RunStarted,
         is AgentEvent.ProviderRequestStarted,
-        is AgentEvent.ProviderResponseStarted,
         is AgentEvent.ToolImagesAttached,
         is AgentEvent.RoundStarted,
         -> messages
@@ -289,10 +318,15 @@ internal class AgentRunMessageProjector(
         runId: String,
         messages: List<AgentChatMessageUi>,
         detail: String,
+        failed: Boolean = true,
     ): List<AgentChatMessageUi> = messages.map { message ->
         if (message is SystemNoticeMessageUi && message.code == SystemNoticeCode.ContextCompaction &&
             message.id.startsWith("assistant-$runId-compaction-") && message.running) {
-            message.copy(detail = detail, running = false)
+            message.copy(
+                detail = detail,
+                running = false,
+                compactionOutcome = if (failed) CompactionOutcome.Failed else CompactionOutcome.Succeeded,
+            )
         } else message
     }
 
@@ -300,17 +334,116 @@ internal class AgentRunMessageProjector(
         runId: String,
         event: AgentEvent.ModelRetryScheduled,
         messages: List<AgentChatMessageUi>,
+        scheduledAtEpochMs: Long = nowEpochMs(),
     ): List<AgentChatMessageUi> {
         val finalized = finalizeTextRound(
             runId, event.round, finalizeThinkingRound(runId, event.round, messages),
         )
+        val previousIndex = lastRetryIndex(runId, finalized)
+        val previous = finalized.getOrNull(previousIndex) as? SystemNoticeMessageUi
+        val targetId = "assistant-$runId-retry-${event.round}"
+        if (previous != null &&
+            previous.id == targetId &&
+            previous.running &&
+            previous.retryInfo?.let { info ->
+                info.attempt == event.attempt &&
+                    info.maxAttempts == event.maxAttempts &&
+                    info.delayMs == event.delayMs &&
+                    info.reasonCode == event.reasonCode &&
+                    !info.recovered
+            } == true
+        ) {
+            return finalized
+        }
+        // 同一次恢复窗口（中间未出现新工具调用、压缩或用户输入）内的连续重试原地合并为单条节点。
+        val canMerge = previous != null && previousIndex >= 0 &&
+            finalized.subList(previousIndex + 1, finalized.size).none { it.breaksRetryWindow() } &&
+            (previous.id == targetId ||
+                previous.running ||
+                (previous.retryInfo != null && event.attempt > previous.retryInfo.attempt))
         val notice = SystemNoticeMessageUi(
-            id = "assistant-$runId-retry-${event.round}",
+            id = targetId,
             code = SystemNoticeCode.ModelRetry,
             detail = event.displayMessage,
+            running = true,
+            retryInfo = ModelRetryInfoUi(
+                attempt = event.attempt,
+                maxAttempts = event.maxAttempts,
+                delayMs = event.delayMs,
+                reasonCode = event.reasonCode,
+                scheduledAtEpochMs = scheduledAtEpochMs,
+                recovered = false,
+            ),
         )
-        return finalized.filterNot { it.id == notice.id } + notice
+        return if (canMerge) {
+            finalized.filterNot { it.id == previous.id || it.id == notice.id } + notice
+        } else {
+            finalized.filterNot { it.id == notice.id } + notice
+        }
     }
+
+    private fun markModelRetryRecovered(
+        runId: String,
+        messages: List<AgentChatMessageUi>,
+    ): List<AgentChatMessageUi> {
+        val prefix = "assistant-$runId-retry-"
+        if (messages.none {
+                it is SystemNoticeMessageUi &&
+                    it.code == SystemNoticeCode.ModelRetry &&
+                    it.id.startsWith(prefix) &&
+                    it.running
+            }
+        ) {
+            return messages
+        }
+        return messages.map { message ->
+            if (message is SystemNoticeMessageUi &&
+                message.code == SystemNoticeCode.ModelRetry &&
+                message.id.startsWith(prefix) &&
+                message.running
+            ) {
+                message.copy(
+                    running = false,
+                    retryInfo = message.retryInfo?.copy(recovered = true),
+                )
+            } else {
+                message
+            }
+        }
+    }
+
+    private fun stopRunningModelRetries(
+        runId: String,
+        messages: List<AgentChatMessageUi>,
+    ): List<AgentChatMessageUi> {
+        val prefix = "assistant-$runId-retry-"
+        if (messages.none {
+                it is SystemNoticeMessageUi &&
+                    it.code == SystemNoticeCode.ModelRetry &&
+                    it.id.startsWith(prefix) &&
+                    it.running
+            }
+        ) {
+            return messages
+        }
+        return messages.map { message ->
+            if (message is SystemNoticeMessageUi &&
+                message.code == SystemNoticeCode.ModelRetry &&
+                message.id.startsWith(prefix) &&
+                message.running
+            ) {
+                message.copy(running = false)
+            } else {
+                message
+            }
+        }
+    }
+
+    private fun AgentChatMessageUi.breaksRetryWindow(): Boolean =
+        this is UserMessageUi ||
+            this is ToolActivityMessageUi ||
+            this is ToolSummaryMessageUi ||
+            (this is SystemNoticeMessageUi && code == SystemNoticeCode.ContextCompaction)
 
     fun startAssistantBlock(
         runId: String,
@@ -384,6 +517,10 @@ internal class AgentRunMessageProjector(
     ): List<AgentChatMessageUi> {
         if (delta.isEmpty()) return messages
 
+        val thinkingId = thinkingMessageId(runId, round, index)
+        val hasExisting = messages.any { it is ThinkingMessageUi && it.id == thinkingId }
+        if (!hasExisting && delta.isBlank()) return messages
+
         val transitioned = transitionVisibleBlock(
             runId = runId,
             round = round,
@@ -391,7 +528,6 @@ internal class AgentRunMessageProjector(
             index = index,
             messages = messages,
         )
-        val thinkingId = thinkingMessageId(runId, round, index)
         val elapsedSeconds = elapsedSeconds(thinkingId)
         var updated = false
         val next = transitioned.map { message ->
@@ -430,6 +566,7 @@ internal class AgentRunMessageProjector(
         ) {
             return finalizeThinkingRound(runId, round, messages)
         }
+        if (content.isBlank()) return messages
 
         val thinkingId = thinkingFallbackMessageId(runId, round)
         return messages.insertBeforeFirstAssistant(
@@ -449,9 +586,9 @@ internal class AgentRunMessageProjector(
         if (messages.none { it is ThinkingMessageUi && it.isStreaming && it.id.startsWith("$runId-thinking-") }) {
             return messages
         }
-        return messages.map { message ->
+        return messages.mapNotNull { message ->
             if (message is ThinkingMessageUi && message.isStreaming && message.id.startsWith("$runId-thinking-")) {
-                message.finished()
+                message.finished().takeIf { it.content.isNotBlank() }
             } else {
                 message
             }
@@ -460,7 +597,10 @@ internal class AgentRunMessageProjector(
 
     /** 终态不依赖各块结束事件全部到齐；缺少工具结果时只能标为未知，不能推断执行成功。 */
     fun finalizeRun(runId: String, messages: List<AgentChatMessageUi>): List<AgentChatMessageUi> =
-        finalizeText(runId, finalizeThinking(runId, messages)).map { message ->
+        stopRunningModelRetries(
+            runId,
+            finalizeText(runId, finalizeThinking(runId, messages)),
+        ).map { message ->
             if (
                 message is ToolActivityMessageUi &&
                 message.id.startsWith("$runId-tool-") &&
@@ -480,9 +620,9 @@ internal class AgentRunMessageProjector(
         if (messages.none { it is ThinkingMessageUi && it.isStreaming && isThinkingMessageForRound(it.id, runId, round) }) {
             return messages
         }
-        return messages.map { message ->
+        return messages.mapNotNull { message ->
             if (message is ThinkingMessageUi && message.isStreaming && isThinkingMessageForRound(message.id, runId, round)) {
-                message.finished()
+                message.finished().takeIf { it.content.isNotBlank() }
             } else {
                 message
             }
@@ -499,8 +639,10 @@ internal class AgentRunMessageProjector(
     ): List<AgentChatMessageUi> {
         val thinkingId = thinkingMessageId(runId, round, index)
         var changed = false
-        val next = messages.map { message ->
+        var matched = false
+        val next = messages.mapNotNull { message ->
             if (message is ThinkingMessageUi && message.id == thinkingId) {
+                matched = true
                 val updated = if (message.isStreaming) {
                     message.finished(replacementContent, elapsedMs)
                 } else {
@@ -515,11 +657,19 @@ internal class AgentRunMessageProjector(
                         message
                     }
                 }
-                if (updated !== message) changed = true
-                updated
+                if (updated.content.isBlank()) {
+                    changed = true
+                    null
+                } else {
+                    if (updated !== message) changed = true
+                    updated
+                }
             } else {
                 message
             }
+        }
+        if (!matched) {
+            thinkingStartedAt.remove(thinkingId)
         }
         return if (changed) next else messages
     }
@@ -798,27 +948,44 @@ internal class AgentRunMessageProjector(
         } else {
             null
         }
-        return messages.map { message ->
+        var changed = false
+        val next = messages.mapNotNull { message ->
             when {
+                message is SystemNoticeMessageUi &&
+                    message.code == SystemNoticeCode.ModelRetry &&
+                    message.id.startsWith("assistant-$runId-retry-") &&
+                    message.running -> {
+                    changed = true
+                    message.copy(
+                        running = false,
+                        retryInfo = message.retryInfo?.copy(recovered = true),
+                    )
+                }
+
                 message is AgentMessageUi &&
                     message.isStreaming &&
                     isAssistantMessageForRound(message.id, runId, round) &&
-                    message.id != activeAssistantId ->
+                    message.id != activeAssistantId -> {
+                    changed = true
                     message.copy(
                         content = message.content.trimEnd(),
                         isStreaming = false,
                         renderMarkdown = true,
                     )
+                }
 
                 message is ThinkingMessageUi &&
                     message.isStreaming &&
                     isThinkingMessageForRound(message.id, runId, round) &&
-                    message.id != activeThinkingId ->
-                    message.finished()
+                    message.id != activeThinkingId -> {
+                    changed = true
+                    message.finished().takeIf { it.content.isNotBlank() }
+                }
 
                 else -> message
             }
         }
+        return if (changed) next else messages
     }
 
     private fun List<AgentChatMessageUi>.insertBeforeFirstAssistant(
@@ -869,6 +1036,7 @@ internal class AgentRunMessageProjector(
             ok: Boolean,
             detail: String,
         ): List<AgentChatMessageUi> {
+            val outcome = if (ok) CompactionOutcome.Succeeded else CompactionOutcome.Failed
             val index = messages.indexOfLast {
                 it is SystemNoticeMessageUi && it.code == SystemNoticeCode.ContextCompaction &&
                     it.id.startsWith("assistant-$runId-compaction-")
@@ -878,13 +1046,33 @@ internal class AgentRunMessageProjector(
                     id = "assistant-$runId-compaction-result",
                     code = SystemNoticeCode.ContextCompaction,
                     detail = detail,
+                    compactionOutcome = outcome,
                 )
             }
             val notice = messages[index] as SystemNoticeMessageUi
-            if (ok && !notice.running) return messages
+            if (ok && notice.compactionStatus() == CompactionStatus.Succeeded) return messages
             return messages.mapIndexed { i, message ->
                 if (i == index && message is SystemNoticeMessageUi) {
-                    message.copy(detail = detail, running = false)
+                    if (ok) {
+                        message.copy(
+                            detail = detail,
+                            running = false,
+                            compactionOutcome = CompactionOutcome.Succeeded,
+                        )
+                    } else {
+                        // 失败态清空任何成功载荷，杜绝失败胶囊携带残留摘要或用量。
+                        message.copy(
+                            detail = detail,
+                            contextTokens = null,
+                            running = false,
+                            usage = null,
+                            archiveId = "",
+                            tokensBefore = null,
+                            summaryText = null,
+                            coveredUserTurns = null,
+                            compactionOutcome = CompactionOutcome.Failed,
+                        )
+                    }
                 } else {
                     message
                 }

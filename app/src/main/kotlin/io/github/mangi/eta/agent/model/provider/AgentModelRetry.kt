@@ -9,6 +9,7 @@ import java.util.regex.Pattern
 
 /** 重试只包围模型请求；完整响应返回前不提交历史或执行本地工具。 */
 internal class AgentModelRetry(
+    private val maxRetries: Int = MAX_RETRIES,
     private val waitBeforeRetry: (AgentRunController, Long) -> Unit = { controller, delay ->
         controller.awaitRetryDelay(delay)
     },
@@ -26,8 +27,12 @@ internal class AgentModelRetry(
     ): Result {
         var round = initialRound
         var retries = 0
-        // ETA-FORK: 重试预算改为可配快照（默认值与上游常量一致）
+        // ETA-FORK: 重试预算改为可配快照（默认值与上游常量一致）；
+        // 调用方显式传入与 MAX_RETRIES 不同的次数时（如摘要压缩、单测）以构造参数为准。
         val policy = AgentRetryPolicy.settings()
+        val customLimit = maxRetries != MAX_RETRIES
+        val retryLimit = (if (customLimit) maxRetries else policy.maxRetries).coerceAtLeast(0)
+        val baseDelayMs = if (customLimit) BASE_DELAY_MS else policy.baseDelayMs.toLong()
         // ETA-FORK: 行为重试（移植 eta-purge refusal_retry / continue_retry），每类至多一次。
         var currentRequest = request
         var refusalRetried = false
@@ -71,16 +76,17 @@ internal class AgentModelRetry(
                     classified.code, false, classified.message.orEmpty(), classified,
                 )
                 if (!classified.retryable) throw classified
-                if (retries == policy.maxRetries) {
+                if (retries == retryLimit) {
+                    if (retryLimit == 0) throw classified
                     throw AgentModelFailure(
                         classified.code, false,
-                        "${classified.message} 已重试 ${policy.maxRetries} 次仍未恢复，已保留此前完成的工具结果。",
+                        "${classified.message} 已重试 $retryLimit 次仍未恢复，已保留此前完成的工具结果。",
                         classified,
                     )
                 }
                 retries += 1
-                val delayMs = minOf(policy.baseDelayMs.toLong() shl (retries - 1), MAX_DELAY_MS)
-                onEvent(AgentEvent.ModelRetryScheduled(round, retries, policy.maxRetries, delayMs.toInt(), classified.code))
+                val delayMs = minOf(baseDelayMs shl (retries - 1), MAX_DELAY_MS)
+                onEvent(AgentEvent.ModelRetryScheduled(round, retries, retryLimit, delayMs.toInt(), classified.code))
                 waitBeforeRetry(controller, delayMs)
                 controller.throwIfCancelled()
                 // 展示保留失败尝试，模型上下文与最终思考摘要只接纳成功尝试。
