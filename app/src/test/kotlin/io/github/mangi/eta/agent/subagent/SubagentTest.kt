@@ -1215,7 +1215,8 @@ class SubagentTest {
             assertEquals(2, attempts.get())
             assertTrue(
                 "Expected retry progress action, got: $progressActions",
-                progressActions.any { it.contains("1/8") },
+                // ETA-FORK: 重试次数改为设置项，默认 3 次（上游默认 8 次），重试进度显示 1/3。
+                progressActions.any { it.contains("1/3") },
             )
         } finally {
             SubagentSessionStore.clearConversation(scopeKey)

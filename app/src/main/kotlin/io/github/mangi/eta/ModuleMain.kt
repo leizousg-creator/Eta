@@ -14,7 +14,6 @@ import io.github.mangi.eta.hook.aimemory.ColorOsMemoryHooks
 import io.github.mangi.eta.hook.colordirect.ColorDirectHooks
 import io.github.mangi.eta.hook.google.GoogleAppHooks
 import io.github.mangi.eta.hook.vivo.VivoIslandNotifyBridge
-import io.github.mangi.eta.hook.vivo.island.VivoIslandBridge
 import io.github.mangi.eta.hook.google.GoogleEligibilityHooks
 import io.github.mangi.eta.hook.hyperos.HyperOsLauncherHooks
 import io.github.mangi.eta.hook.hyperos.HyperOsScreenSearchHooks
@@ -108,13 +107,12 @@ class ModuleMain : XposedModule() {
                 }
             }
 
-            // ETA-FORK: vivo 原子岛本体所在进程。岛的内部 API 只有在这里可用，
-            // 主进程（AgentExecutionService）发广播过来，由 bridge 直接投递 bean。
+            // ETA-FORK: 岛进程直投 bean 的桥接已停用。
+            // 它会绕过通知的 StatusBarNotification 直接向 AtomIslandsDataReceiver 投递
+            // eta_agent_task（无 SBN），SmartIsland 手势状态持有该 bean 后会把状态栏下拉吞掉；
+            // 真正可用的通道是 VivoIslandNotifyBridge（借 com.vivo.ai.copilot 发完整 superx 通知）。
             ModuleConfig.VIVO_ISLAND_PACKAGE -> {
-                android.util.Log.w("EtaDiag", "packageReady vivo.island proc=$currentProcessName")
-                if (isCurrentPackageProcess(ModuleConfig.VIVO_ISLAND_PACKAGE)) {
-                    recordInstallation(VivoIslandBridge.install(this, logger, param.classLoader))
-                }
+                android.util.Log.w("EtaDiag", "packageReady vivo.island proc=$currentProcessName (direct bean bridge disabled)")
             }
 
             // ETA-FORK: vivo 小 V。借它的系统应用身份发超级岛通知——Eta 自己发的 extras
@@ -146,9 +144,7 @@ class ModuleMain : XposedModule() {
             isPackageProcess(processName, ModuleConfig.COLOR_DIRECT_PACKAGE) ||
             processName == ModuleConfig.COLOROS_MEMORY_PACKAGE ||
             isPackageProcess(processName, ModuleConfig.XIAOAI_PACKAGE) ||
-            // ETA-FORK: 原子岛桥接要在 com.vivo.systemuiplugin:island 子进程里装 hook，
-            // 漏掉这里会在 onModuleLoaded 阶段被 detach()，注入成功也等于没装。
-            isPackageProcess(processName, ModuleConfig.VIVO_ISLAND_PACKAGE) ||
+            // ETA-FORK: 岛进程直投 bean 桥接已停用，不再保留 :island 子进程的生命周期回调。
             // ETA-FORK: 小 V 进程同理，超级岛通知桥要在那里挂 Application.onCreate。
             isPackageProcess(processName, ModuleConfig.VIVO_COPILOT_PACKAGE)
     }
