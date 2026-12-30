@@ -238,7 +238,7 @@ internal object AgentConversationCodec {
         }
     }
 
-    private fun extractPlainText(message: AgentModelClient.ConversationMessage): String {
+    fun extractPlainText(message: AgentModelClient.ConversationMessage): String {
         if (message.contentJson.isBlank()) return message.content
         val parsed = runCatching { JSONTokener(message.contentJson).nextValue() }.getOrNull()
         return when (parsed) {

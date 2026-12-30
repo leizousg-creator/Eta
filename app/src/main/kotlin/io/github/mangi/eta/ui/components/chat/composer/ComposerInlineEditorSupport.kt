@@ -1,5 +1,8 @@
 package io.github.mangi.eta.ui.components.chat.composer
 
+import android.view.inputmethod.InputConnection
+import android.view.inputmethod.InputConnectionWrapper
+import android.view.inputmethod.TextAttribute
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -13,6 +16,7 @@ import androidx.compose.foundation.text.input.OutputTransformation
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.delete
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -22,12 +26,17 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -176,6 +185,36 @@ internal fun rememberComposerOutputTransformation(
         }
     }
 }
+
+/** 只遮罩可滚动的正文层，让文字和行内胶囊一起淡出，保留输入框的玻璃背景。 */
+internal fun Modifier.composerScrollFade(scrollState: ScrollState): Modifier = this
+    .graphicsLayer {
+        compositingStrategy = if (scrollState.maxValue > 0) CompositingStrategy.Offscreen else CompositingStrategy.Auto
+    }
+    .drawWithCache {
+        val edge = minOf(16.dp.toPx(), size.height / 3f)
+        val strip = Size(size.width, edge)
+        val top = Brush.verticalGradient(listOf(Color.Black, Color.Transparent), endY = edge)
+        val bottom = Brush.verticalGradient(listOf(Color.Transparent, Color.Black), startY = size.height - edge)
+        onDrawWithContent {
+            drawContent()
+            if (edge <= 0f || scrollState.maxValue <= 0) return@onDrawWithContent
+            val above = scrollState.value
+            val below = scrollState.maxValue - above
+            if (above > 0) {
+                drawRect(top, size = strip, alpha = (above / edge).coerceAtMost(1f), blendMode = BlendMode.DstOut)
+            }
+            if (below > 0) {
+                drawRect(
+                    brush = bottom,
+                    topLeft = Offset(0f, size.height - edge),
+                    size = strip,
+                    alpha = (below / edge).coerceAtMost(1f),
+                    blendMode = BlendMode.DstOut,
+                )
+            }
+        }
+    }
 
 /**
  * 在 `BasicTextField` 背景绘制阶段，依据 [textLayoutResultProvider] 为每个有效内联 Token 绘制 `6.dp`
@@ -378,17 +417,57 @@ internal fun ComposerTextFieldSyncEffect(
 }
 
 /**
- * 外接物理键盘导航支持：仅在浮层可见且非 IME 组合态时拦截方向键、`Tab`、`Enter` 与 `Esc`，
+ * InputTransformation 只能看到编辑前的组合区，无法区分刚开始组字的空格和已上屏的空格。
+ * 批量编辑结束后再核对内容，避免把词尾空格或按键后才出现的预测填进输入框。
+ */
+internal class PredictionInputConnection(
+    target: InputConnection,
+    private val state: TextFieldState,
+    private val prediction: () -> String?,
+) : InputConnectionWrapper(target, false) {
+    private var pendingPrediction: String? = null
+
+    override fun commitText(text: CharSequence?, newCursorPosition: Int): Boolean =
+        commit(text) { super.commitText(text, newCursorPosition) }
+
+    override fun commitText(text: CharSequence, newCursorPosition: Int, textAttribute: TextAttribute?): Boolean =
+        commit(text) { super.commitText(text, newCursorPosition, textAttribute) }
+
+    private inline fun commit(text: CharSequence?, edit: () -> Boolean): Boolean {
+        pendingPrediction = if (text.contentEquals(" ") && state.text.isEmpty() && state.composition == null) {
+            prediction()
+        } else null
+        return edit().also { acceptSpace() }
+    }
+
+    override fun endBatchEdit(): Boolean = super.endBatchEdit().also { nested ->
+        if (!nested) {
+            acceptSpace()
+            pendingPrediction = null
+        }
+    }
+
+    private fun acceptSpace() {
+        val text = pendingPrediction ?: return
+        if (state.composition != null || !state.text.contentEquals(" ") || prediction() != text) return
+        pendingPrediction = null
+        state.setTextAndPlaceCursorAtEnd(text)
+    }
+}
+
+/**
+ * 外接键盘空格接受预测；仅在浮层可见且非 IME 组合态时拦截方向键、`Tab`、`Enter` 与 `Esc`，
  * 绝不接管 `Key.Backspace`。
  */
 internal fun Modifier.composerHardwareKeyHandler(
     isPopupVisible: Boolean,
     isComposing: () -> Boolean,
+    onSpace: () -> Boolean,
     callbacks: ComposerCallbacks,
 ): Modifier = onPreviewKeyEvent { event ->
-    if (!isPopupVisible || event.type != KeyEventType.KeyDown || isComposing()) {
-        return@onPreviewKeyEvent false
-    }
+    if (event.type != KeyEventType.KeyDown || isComposing()) return@onPreviewKeyEvent false
+    if (event.key == Key.Spacebar && event.nativeKeyEvent.hasNoModifiers()) return@onPreviewKeyEvent onSpace()
+    if (!isPopupVisible) return@onPreviewKeyEvent false
     when (event.key) {
         Key.DirectionUp -> {
             callbacks.onMoveHighlight(-1)

@@ -2,10 +2,32 @@ package io.github.mangi.eta.agent.accessibility
 
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class UiSettleGateTest {
+
+    @Test
+    fun waitsForTheObservedDisplayAndWindow() {
+        val gate = UiSettleGate { 0L }
+        val sequence = gate.currentSequence()
+        val worker = Executors.newSingleThreadExecutor()
+        try {
+            gate.recordActivity(displayId = 0, windowId = 12)
+            val waiting = worker.submit {
+                gate.awaitChange(sequence, displayId = 7, timeoutMs = 5_000L, windowId = 12)
+            }
+            assertThrows(TimeoutException::class.java) { waiting.get(50, TimeUnit.MILLISECONDS) }
+            gate.recordActivity(displayId = 7, windowId = 11)
+            assertThrows(TimeoutException::class.java) { waiting.get(50, TimeUnit.MILLISECONDS) }
+            gate.recordActivity(displayId = 7, windowId = 12)
+            waiting.get(1, TimeUnit.SECONDS)
+        } finally {
+            worker.shutdownNow()
+        }
+    }
 
     @Test
     fun settlesPromptlyAfterFastUiEventAndQuietWindow() {

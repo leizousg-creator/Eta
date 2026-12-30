@@ -1167,6 +1167,8 @@
   <string name="chat_eta_working">Eta is working…</string>
   <string name="chat_input_hint">Talk to Eta</string>
   <string name="chat_input_reply_hint">Reply to Eta</string>
+  <string name="chat_expand_input">Expand input</string>
+  <string name="chat_minimize_input">Collapse input</string>
   <string name="chat_stop">Stop</string>
   <string name="chat_send">Send</string>
   <string name="chat_reasoning_effort">Reasoning effort: %1$s</string>
@@ -1580,6 +1582,13 @@
   <string name="conversation_title_settings_reasoning_unsupported">Not supported by selected model</string>
   <string name="conversation_title_settings_note">Generated after the first reply. A lightweight model is recommended.</string>
   <string name="conversation_title_settings_disabled">Disabled</string>
+  <string name="input_prediction_title">Input predictions</string>
+  <string name="input_prediction_enabled">Enable input predictions</string>
+  <string name="input_prediction_model">Prediction model</string>
+  <string name="input_prediction_follow_conversation">Follow current conversation</string>
+  <string name="input_prediction_note">An extra model request after each reply may incur charges. Press Space or long-press the empty message box and choose “Accept input prediction”. You can edit the suggestion before sending.</string>
+  <string name="input_prediction_accept">Accept input prediction</string>
+  <string name="input_prediction_space_hint">Press Space to fill</string>
   <string name="assistant_overlay_settings_title">Floating assistant</string>
   <string name="assistant_overlay_settings_group">Model &amp; Reasoning</string>
   <string name="assistant_overlay_settings_model">Assistant model</string>

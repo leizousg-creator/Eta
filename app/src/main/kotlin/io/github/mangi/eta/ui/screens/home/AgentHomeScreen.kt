@@ -153,6 +153,7 @@ internal fun AgentHomeScreen(
                 isDrawerOpen = isDrawerOpen,
                 emptyContent = emptyContent,
                 inputPlaceholderOverride = resolvedPlaceholder,
+                inputPrediction = state.inputPrediction,
                 composerState = state.composerState,
                 composerCallbacks = state.composerCallbacks,
                 modifier = modifier,

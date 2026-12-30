@@ -78,6 +78,8 @@ class AgentToolCatalogTest {
             assertTrue("observation_id must be required for $name", "observation_id" in parameters.requiredNames())
             assertTrue(function.getString("description").contains("同一次"))
             assertTrue(function.getString("description").contains("observe_screen"))
+            assertTrue(function.getString("description").contains("after"))
+            assertTrue(properties.getJSONObject("index").getString("description").contains("after"))
             assertTrue(function.getString("description").contains("重新观察"))
         }
     }
@@ -96,6 +98,8 @@ class AgentToolCatalogTest {
         assertEquals(1, properties.getJSONObject("max_nodes").getInt("minimum"))
         assertEquals(120, properties.getJSONObject("max_nodes").getInt("maximum"))
         assertTrue(function.getString("description").contains("默认只返回"))
+        assertTrue(function.getString("description").contains("screenshot.attached=true"))
+        assertTrue(properties.getJSONObject("include_screenshot").getString("description").contains("自动附图"))
         assertTrue(function.getString("description").contains("include_screenshot=true"))
         assertTrue(function.getString("description").contains("保持 include_ui_tree=true"))
         assertTrue(function.getString("description").contains("禁止把新截图与旧节点混用"))
@@ -136,6 +140,7 @@ class AgentToolCatalogTest {
         assertEquals(listOf("replace", "append"), properties.getJSONObject("mode").getJSONArray("enum").stringValues())
         assertEquals("boolean", properties.getJSONObject("submit").getString("type"))
         assertTrue(properties.getJSONObject("index").getString("description").contains("observation_id"))
+        assertTrue(properties.getJSONObject("index").getString("description").contains("after"))
     }
 
     @Test

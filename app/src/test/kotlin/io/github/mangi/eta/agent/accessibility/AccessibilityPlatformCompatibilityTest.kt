@@ -2,10 +2,15 @@ package io.github.mangi.eta.agent.accessibility
 
 import android.app.Application
 import android.graphics.Rect
+import android.os.Looper
 import android.provider.Settings
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
 import io.github.mangi.eta.agent.device.RootShellDeviceController
+import io.github.mangi.eta.agent.model.provider.AgentModelClient
+import io.github.mangi.eta.agent.runtime.AgentRunController
+import io.github.mangi.eta.agent.runtime.GuiControlCoordinator
+import io.github.mangi.eta.agent.tool.AgentLocalTools
 import io.github.mangi.eta.core.AgentLogger
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -13,6 +18,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -29,23 +35,60 @@ import org.robolectric.util.ReflectionHelpers
 @Config(sdk = [34], application = Application::class)
 class AccessibilityPlatformCompatibilityTest {
     @Test
+    fun actionResultReplacesTheOldReferenceAndAllowsTheNextTapWithoutObservingAgain() {
+        withConnectedService { service ->
+            val clicks = AtomicInteger()
+            val button = showButton(service)
+            shadowOf(button).setOnPerformActionListener { action, _ ->
+                if (action == AccessibilityNodeInfo.ACTION_CLICK) clicks.incrementAndGet()
+                action == AccessibilityNodeInfo.ACTION_CLICK
+            }
+            AgentLocalTools(
+                context = service,
+                logger = NoOpLogger,
+                rootAvailable = { false },
+                isToolEnabled = { true },
+                guiControl = GuiControlCoordinator().openRun("after-test", AgentRunController()),
+            ).use { tools ->
+                val worker = Executors.newSingleThreadExecutor()
+                try {
+                    fun call(name: String, args: JSONObject = JSONObject()): JSONObject {
+                        val pending = worker.submit<String> {
+                            tools.execute(AgentModelClient.ToolCall(name, name, args.toString())).content
+                        }
+                        // 在模拟主线程派发无障碍动作，同时推进界面静默期。
+                        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(4)
+                        while (!pending.isDone && System.nanoTime() < deadline) {
+                            shadowOf(Looper.getMainLooper()).idleFor(100L, TimeUnit.MILLISECONDS)
+                            Thread.sleep(1L)
+                        }
+                        return JSONObject(pending.get(1, TimeUnit.SECONDS))
+                    }
+                    val before = call("observe_screen")
+                    val after = call("press_key", JSONObject().put("button", "BACK")).getJSONObject("after")
+                    fun tap(snapshot: JSONObject) = call(
+                        "tap_element",
+                        JSONObject()
+                            .put("observation_id", snapshot.getString("observation_id"))
+                            .put("index", snapshot.getJSONArray("ui_nodes").getJSONObject(0).getInt("index")),
+                    )
+                    assertEquals("STALE_OBSERVATION", tap(before).getString("code"))
+                    assertEquals(0, clicks.get())
+                    val result = tap(after)
+                    assertTrue(result.toString(), result.getBoolean("ok"))
+                    assertEquals(1, clicks.get())
+                    assertNotEquals(after.getString("observation_id"), result.getJSONObject("after").getString("observation_id"))
+                } finally {
+                    worker.shutdownNow()
+                }
+            }
+        }
+    }
+
+    @Test
     fun observationKeepsNodesWhenNoWindowCanBeCaptured() {
         withConnectedService { service ->
-            val root = AccessibilityNodeInfo().apply {
-                packageName = "example.app"
-                className = "android.widget.Button"
-                text = "继续"
-                isVisibleToUser = true
-                isEnabled = true
-                isClickable = true
-                setBoundsInScreen(Rect(10, 10, 100, 80))
-                addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_DOWN)
-            }
-            val window = AccessibilityWindowInfo.obtain().also {
-                shadowOf(it).setType(AccessibilityWindowInfo.TYPE_APPLICATION)
-                shadowOf(it).setRoot(root)
-            }
-            shadowOf(service).setWindowsOnDisplay(0, listOf(window))
+            showButton(service)
             val executor = Executors.newSingleThreadExecutor()
             val observation = try {
                 executor.submit<RootShellDeviceController.Observation> {
@@ -98,6 +141,25 @@ class AccessibilityPlatformCompatibilityTest {
         assertTrue(AccessibilityProtectionClient.isEnabled(context))
         Settings.Global.putInt(context.contentResolver, AccessibilityProtectionProtocol.SETTING_NAME, 0)
         assertFalse(AccessibilityProtectionClient.isEnabled(context))
+    }
+
+    private fun showButton(service: AgentAccessibilityService): AccessibilityNodeInfo {
+        val button = AccessibilityNodeInfo().apply {
+            packageName = "example.app"
+            className = "android.widget.Button"
+            text = "继续"
+            isVisibleToUser = true
+            isEnabled = true
+            isClickable = true
+            setBoundsInScreen(Rect(10, 10, 100, 80))
+            addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_DOWN)
+        }
+        val window = AccessibilityWindowInfo.obtain().also {
+            shadowOf(it).setType(AccessibilityWindowInfo.TYPE_APPLICATION)
+            shadowOf(it).setRoot(button)
+        }
+        shadowOf(service).setWindowsOnDisplay(0, listOf(window))
+        return button
     }
 
     private inline fun withConnectedService(block: (AgentAccessibilityService) -> Unit) {

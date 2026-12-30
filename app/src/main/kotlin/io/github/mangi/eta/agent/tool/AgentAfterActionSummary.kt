@@ -13,7 +13,7 @@ import org.json.JSONObject
  */
 internal object AgentAfterActionSummary {
     fun build(before: ElementObservation?, observation: Observation): JSONObject {
-        val metadata = JSONObject(observation.content)
+        val metadata = observation.metadata
         val after = observation.elementObservation
         val nodes = after?.nodes.orEmpty()
         val status = metadata.optString("ui_tree_status").ifBlank {
@@ -24,7 +24,8 @@ internal object AgentAfterActionSummary {
             }
         }
         val changed = if (status == "available" && nodes.isNotEmpty()) {
-            before == null || signature(before.nodes) != signature(nodes)
+            before == null || before.nodes.size != nodes.size ||
+                nodes.indices.any { !sameVisibleNode(before.nodes[it], nodes[it]) }
         } else {
             null
         }
@@ -33,9 +34,9 @@ internal object AgentAfterActionSummary {
                 ScreenObservationMetadata.uiTreeNote(status, observation.image != null)
             }
         } else if (changed) {
-            "以上为动作后的新界面，可直接用该 observation_id 继续操作；需要更多节点或截图时再调用 observe_screen"
+            "已更新节点，需要继续操作时使用本次的 observation_id 和 index"
         } else {
-            "界面没有可见变化，动作可能未生效；请换目标或方式，不要原样重复"
+            "节点文本和位置未变，请核对控件状态，不要原样重复动作"
         }
         return JSONObject()
             .put("observation_id", after?.id ?: JSONObject.NULL)
@@ -60,8 +61,9 @@ internal object AgentAfterActionSummary {
             }
     }
 
-    private fun signature(nodes: List<UiNode>): List<String> =
-        nodes.map { "${it.className}|${it.viewId}|${it.text}|${it.desc}|${it.bounds.toShortString()}" }
+    private fun sameVisibleNode(a: UiNode, b: UiNode): Boolean =
+        a.className == b.className && a.viewId == b.viewId &&
+            a.text == b.text && a.desc == b.desc && a.bounds == b.bounds
 
     /** 精简字段：省略默认值为 false 的布尔与包名，降低每步附带观察的 token 开销。 */
     private fun UiNode.compactJson(): JSONObject = JSONObject()

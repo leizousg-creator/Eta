@@ -1,0 +1,7 @@
+OpenAI Codex
+Copyright 2025 OpenAI
+
+Eta 的输入预测提示词（assets/prompt_suggestion.txt）沿用了 OpenAI Codex 的开场说明和 JSON 输出格式，改写了预测规则和返回 null 的条件。
+
+https://github.com/openai/codex/blob/e154f7b80789b742b162cf0e44de0bc021068a20/codex-rs/tui/assets/prompt_suggestion.txt
+https://github.com/openai/codex/blob/e154f7b80789b742b162cf0e44de0bc021068a20/codex-rs/tui/src/app/prompt_suggestions.rs#L148

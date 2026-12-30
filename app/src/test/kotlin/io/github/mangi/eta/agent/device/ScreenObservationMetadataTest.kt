@@ -9,6 +9,13 @@ import org.junit.Test
 
 class ScreenObservationMetadataTest {
     @Test
+    fun textOnlyModelDoesNotReceiveAScreenshotSuggestionForAnEmptyTree() {
+        val note = ScreenObservationMetadata.uiTreeNote("empty", screenshotAttached = false, supportsImageInput = false)
+        assertTrue(note.contains("没有可用节点"))
+        assertFalse(note.contains("截图"))
+    }
+
+    @Test
     fun `active accessibility service never starts a competing uiautomator connection`() {
         assertFalse(ScreenObservationMetadata.mayUseUiAutomator(true, true, true, false))
         assertFalse(ScreenObservationMetadata.mayUseUiAutomator(true, true, true, true))

@@ -132,11 +132,14 @@ internal class AppLaunchTools(
             launchPlan.reason
         }
 
+        var windowSequence = 0L
         val verification = AppLaunchVerification.awaitWindow(
             packageName = app.packageName,
             displayId = finalDisplayId,
             query = { remainingMillis ->
-                AgentAccessibilityService.current()?.observeNodeSnapshot(
+                val service = AgentAccessibilityService.current()
+                windowSequence = service?.currentWindowSequence() ?: 0L
+                service?.observeNodeSnapshot(
                     maxNodes = 1,
                     displayId = finalDisplayId,
                     includeNodes = false,
@@ -148,6 +151,10 @@ internal class AppLaunchTools(
                 )
             },
             checkCancellation = checkCancellation,
+            sleep = { millis ->
+                AgentAccessibilityService.current()?.awaitWindowChange(windowSequence, finalDisplayId, millis)
+                    ?: Thread.sleep(millis)
+            },
         )
         logger.info(
             "Agent local tool action=launch_app outcome=${verification.launchStatus} " +

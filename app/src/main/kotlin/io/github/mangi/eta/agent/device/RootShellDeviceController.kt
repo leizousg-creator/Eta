@@ -42,11 +42,13 @@ internal class RootShellDeviceController(
     }
 
     data class Observation(
-        val content: String,
+        val metadata: JSONObject,
         val image: AgentModelClient.ModelImage?,
         val elementObservation: ElementObservation?,
         val coordinateSpace: CoordinateSpace?,
-    )
+    ) {
+        val content: String get() = metadata.toString()
+    }
 
     data class ElementObservation(
         val id: String,
@@ -112,19 +114,20 @@ internal class RootShellDeviceController(
         val centerY: Int get() = bounds.centerY()
     }
 
-    fun observe(
-        includeScreenshot: Boolean,
+    private data class UiTree(
+        val elements: ElementObservation?,
+        val focus: JSONObject,
+        val status: String,
+        val accessibilityAvailable: Boolean,
+    )
+
+    private fun readUiTree(
+        accessibility: AgentAccessibilityService?,
         includeUiTree: Boolean,
         maxNodes: Int,
-        displayId: Int = Display.DEFAULT_DISPLAY,
-        allowAutoScreenshotFallback: Boolean = false,
-    ): Observation {
-        val accessibility = AgentAccessibilityService.current()
-        if (accessibility == null && !rootAvailable()) {
-            return Observation(accessibilityUnavailable(), null, null, null)
-        }
+        displayId: Int,
+    ): UiTree {
         val nodeLimit = maxNodes.coerceIn(1, 120)
-        val display = screenSize(displayId)
         val isVirtual = CanvasRoutingPolicy.isVirtualDisplay(displayId)
         val accessibilityObservation = accessibility?.observeNodeSnapshot(
             maxNodes = nodeLimit,
@@ -135,7 +138,7 @@ internal class RootShellDeviceController(
         val mayUseUiAutomator = ScreenObservationMetadata.mayUseUiAutomator(
             requested = includeUiTree,
             accessibilityConnected = accessibility != null,
-            rootAvailable = rootAvailable(),
+            rootAvailable = accessibility == null && rootAvailable(),
             virtualDisplay = isVirtual,
         )
         val uiAutomatorDump = if (mayUseUiAutomator) {
@@ -178,12 +181,11 @@ internal class RootShellDeviceController(
         } else {
             null
         }
-        val nodes = elementObservation?.nodes.orEmpty()
         val uiTreeStatus = ScreenObservationMetadata.uiTreeStatus(
             requested = includeUiTree,
             accessibilityStatus = accessibilityObservation?.status,
             dumpOutcome = uiAutomatorDump?.outcome,
-            nodeCount = nodes.size,
+            nodeCount = elementObservation?.nodes?.size ?: 0,
         )
         if (isVirtual) {
             val topPkg = accessibilityObservation?.window?.packageName
@@ -193,13 +195,58 @@ internal class RootShellDeviceController(
                 }
             }
         }
+        return UiTree(
+            elements = elementObservation,
+            focus = focus,
+            status = uiTreeStatus,
+            accessibilityAvailable = accessibility != null &&
+                accessibilityObservation?.status != AgentAccessibilityService.NodeSnapshotStatus.SERVICE_UNAVAILABLE,
+        )
+    }
+
+    /** 动作回读只使用节点、窗口和查询状态，完整节点 JSON 仅在主动观察时生成。 */
+    fun observeAfterAction(maxNodes: Int, displayId: Int): Observation {
+        val accessibility = AgentAccessibilityService.current()
+        if (accessibility == null && !rootAvailable()) return unavailableObservation()
+        val tree = readUiTree(accessibility, includeUiTree = true, maxNodes = maxNodes, displayId = displayId)
+        val metadata = JSONObject().put("focus", tree.focus).put("ui_tree_status", tree.status)
+        if (tree.status != "available") {
+            metadata.put("ui_tree_note", ScreenObservationMetadata.uiTreeNote(tree.status, false, supportsImageInput()))
+        }
+        return Observation(
+            metadata = metadata,
+            image = null,
+            elementObservation = tree.elements,
+            coordinateSpace = null,
+        )
+    }
+
+    private fun unavailableObservation() = Observation(JSONObject(accessibilityUnavailable()), null, null, null)
+
+    fun observe(
+        includeScreenshot: Boolean,
+        includeUiTree: Boolean,
+        maxNodes: Int,
+        displayId: Int = Display.DEFAULT_DISPLAY,
+        allowAutoScreenshotFallback: Boolean = false,
+    ): Observation {
+        val accessibility = AgentAccessibilityService.current()
+        if (accessibility == null && !rootAvailable()) return unavailableObservation()
+        val display = screenSize(displayId)
+        val isVirtual = CanvasRoutingPolicy.isVirtualDisplay(displayId)
+        val tree = readUiTree(accessibility, includeUiTree, maxNodes, displayId)
+        val elementObservation = tree.elements
+        val nodes = elementObservation?.nodes.orEmpty()
+        val uiTreeStatus = tree.status
+        val focus = tree.focus
         val observedPkg = focus.optString("package")
         val excludedPackages = screenshotExcludedPackages()
+        val canReadImages = supportsImageInput()
         val autoScreenshotFallback = ScreenObservationMetadata.shouldAutoAttachScreenshot(
             includeScreenshotRequested = includeScreenshot,
             includeUiTree = includeUiTree,
             uiNodeCount = nodes.size,
-            supportsImageInput = supportsImageInput(),
+            supportsImageInput = canReadImages,
             isExcludedPackage = observedPkg.isNotBlank() && observedPkg in excludedPackages,
             allowAutoFallback = allowAutoScreenshotFallback,
         )
@@ -216,7 +263,7 @@ internal class RootShellDeviceController(
         } else {
             null
         }
-        val baseTreeNote = ScreenObservationMetadata.uiTreeNote(uiTreeStatus, image != null)
+        val baseTreeNote = ScreenObservationMetadata.uiTreeNote(uiTreeStatus, image != null, canReadImages)
         val finalTreeNote = if (autoScreenshotFallback && image != null) {
             "$baseTreeNote；节点树无有效元素，已自动附带当前截图兜底，请结合截图与 normalized（0–999）坐标操作"
         } else {
@@ -231,12 +278,8 @@ internal class RootShellDeviceController(
             .put(
                 "accessibility",
                 JSONObject()
-                    .put(
-                        "available",
-                        accessibility != null &&
-                            accessibilityObservation?.status != AgentAccessibilityService.NodeSnapshotStatus.SERVICE_UNAVAILABLE,
-                    )
-                    .put("package", accessibilityObservation?.window?.packageName.orEmpty())
+                    .put("available", tree.accessibilityAvailable)
+                    .put("package", if (accessibility != null) observedPkg else "")
                     .put(
                         "note",
                         if (elementObservation?.source == ElementSource.ACCESSIBILITY && nodes.isNotEmpty()) {
@@ -303,7 +346,7 @@ internal class RootShellDeviceController(
                         .put("height", image.height)
                 }
             )
-        return Observation(json.toString(), image, elementObservation, coordinateSpace)
+        return Observation(json, image, elementObservation, coordinateSpace)
     }
 
     fun tap(x: Int, y: Int, displayId: Int = Display.DEFAULT_DISPLAY): String {
@@ -678,27 +721,22 @@ internal class RootShellDeviceController(
         val deadline = System.currentTimeMillis() + timeout
         var attempts = 0
         val isVirtual = CanvasRoutingPolicy.isVirtualDisplay(displayId)
-        while (System.currentTimeMillis() <= deadline) {
+        while (true) {
+            val remaining = deadline - System.currentTimeMillis()
+            if (remaining <= 0L) break
             attempts++
             val service = AgentAccessibilityService.current()
             if (service == null && (isVirtual || !rootAvailable())) return accessibilityUnavailable()
-            val nodes = if (service != null) {
-                service.queryNodes(120, displayId).map { it.toUiNode() }
-            } else if (
-                ScreenObservationMetadata.mayUseUiAutomator(
-                    requested = true,
-                    accessibilityConnected = false,
-                    rootAvailable = rootAvailable(),
-                    virtualDisplay = isVirtual,
-                )
-            ) {
-                dumpUiNodes(120)
+            val sequence = service?.currentUiActivitySequence() ?: 0L
+            val observation = service?.observeNodeSnapshot(120, displayId, timeoutMillis = remaining)
+            val match = if (observation != null) {
+                observation.snapshot?.nodes?.firstOrNull { node ->
+                    matches(node.text, needle, matchMode) || (includeDesc && matches(node.desc, needle, matchMode))
+                }?.toUiNode()
             } else {
-                emptyList()
-            }
-            val match = nodes.firstOrNull { node ->
-                val haystacks = if (includeDesc) listOf(node.text, node.desc) else listOf(node.text)
-                haystacks.any { value -> matches(value, needle, matchMode) }
+                dumpUiNodes(120).firstOrNull { node ->
+                    matches(node.text, needle, matchMode) || (includeDesc && matches(node.desc, needle, matchMode))
+                }
             }
             if (match != null) {
                 val matchedNode = match.toJson()
@@ -712,7 +750,9 @@ internal class RootShellDeviceController(
                     .put("note", "等待查询不会发布元素快照；如需节点动作，请重新调用 observe_screen")
                     .toString()
             }
-            Thread.sleep(350)
+            val pause = minOf(UI_POLL_INTERVAL_MS, deadline - System.currentTimeMillis())
+            if (pause <= 0L) break
+            service?.awaitUiChange(sequence, displayId, observation?.window?.windowId, pause) ?: Thread.sleep(pause)
         }
         return JSONObject()
             .put("ok", false)
@@ -734,12 +774,16 @@ internal class RootShellDeviceController(
         val deadline = System.currentTimeMillis() + timeout
         var attempts = 0
         var lastPackage = ""
+        var nextFocusCheck = 0L
         val isVirtual = CanvasRoutingPolicy.isVirtualDisplay(displayId)
-        while (System.currentTimeMillis() <= deadline) {
+        while (true) {
+            val remaining = deadline - System.currentTimeMillis()
+            if (remaining <= 0L) break
             attempts++
             val service = AgentAccessibilityService.current()
             if (service == null && !rootAvailable()) return accessibilityUnavailable()
-            lastPackage = service?.currentPackageName(displayId).orEmpty()
+            val sequence = service?.currentWindowSequence() ?: 0L
+            lastPackage = service?.currentPackageName(displayId, timeoutMillis = remaining).orEmpty()
             if (lastPackage == target) {
                 return JSONObject()
                     .put("ok", true)
@@ -748,8 +792,11 @@ internal class RootShellDeviceController(
                     .put("attempts", attempts)
                     .toString()
             }
-            if (!isVirtual) {
+            // 窗口事件可提前重查无障碍，但不要随每个事件执行 dumpsys window。
+            val now = System.currentTimeMillis()
+            if (!isVirtual && now >= nextFocusCheck && now < deadline) {
                 val focus = focusedWindow()
+                nextFocusCheck = System.currentTimeMillis() + UI_POLL_INTERVAL_MS
                 if (focus.optString("package") == target) {
                     return JSONObject()
                         .put("ok", true)
@@ -760,7 +807,9 @@ internal class RootShellDeviceController(
                         .toString()
                 }
             }
-            Thread.sleep(350)
+            val retryAt = if (isVirtual) now + UI_POLL_INTERVAL_MS else nextFocusCheck
+            val pause = minOf(deadline, retryAt) - System.currentTimeMillis()
+            if (pause > 0L) service?.awaitWindowChange(sequence, displayId, pause) ?: Thread.sleep(pause)
         }
         return JSONObject()
             .put("ok", false)
@@ -1736,6 +1785,7 @@ internal class RootShellDeviceController(
     }
 
     companion object {
+        private const val UI_POLL_INTERVAL_MS = 350L
         private const val MAX_INPUT_TEXT_CHARS = 1_000
         private const val MAX_REPLACE_TEXT_CHARS = 4_000
         private const val MAX_CLIPBOARD_TEXT_CHARS = 20_000

@@ -295,6 +295,7 @@ data class ComposerSentMentionHighlightUi(
 @Immutable
 data class ComposerCallbacks(
     val onEditorSnapshotChanged: (ComposerEditorSnapshot) -> Unit = {},
+    val onPredictionTargetChanged: (String?) -> Unit = {},
     val onSelectSuggestion: (ComposerSuggestionItem) -> Unit = {},
     val onDrillItem: (ComposerSuggestionItem) -> Unit = {},
     val onNavigateBreadcrumb: (ComposerBreadcrumb) -> Unit = {},

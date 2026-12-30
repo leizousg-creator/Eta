@@ -109,7 +109,7 @@ import top.yukonga.miuix.kmp.utils.MiuixIndication
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 
-private val ComposerPanelMaxHeight = 276.dp
+internal val ComposerPanelMaxHeight = 276.dp
 private val ComposerPanelCornerRadius = 24.dp
 private val ComposerItemRowRadius = 15.dp
 private val ComposerItemMinHeight = 44.dp

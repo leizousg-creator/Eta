@@ -70,7 +70,7 @@ internal class GuiInteractionTools(
             PublishedObservation(
                 elements = observation.elementObservation,
                 coordinateSpace = observation.coordinateSpace,
-                generation = generation.takeIf { JSONObject(observation.content).optBoolean("ok") },
+                generation = generation.takeIf { observation.metadata.optBoolean("ok") },
             ),
         )
         logger.debug {
@@ -99,9 +99,7 @@ internal class GuiInteractionTools(
         val after = runCatching {
             val displayId = currentActiveDisplayId()
             screenObservationProvider?.invoke(AFTER_ACTION_OPTIONS)
-                ?: deviceController.observe(
-                    includeScreenshot = false,
-                    includeUiTree = true,
+                ?: deviceController.observeAfterAction(
                     maxNodes = AFTER_ACTION_OPTIONS.maxNodes,
                     displayId = displayId,
                 )
@@ -111,12 +109,11 @@ internal class GuiInteractionTools(
             if (throwable is AgentRunCancelledException) throw throwable
             logger.debug { "Agent local tool after-action observation failed: type=${throwable.javaClass.simpleName}" }
             RootShellDeviceController.Observation(
-                content = JSONObject()
+                metadata = JSONObject()
                     .put("ok", false)
                     .put("ui_tree_status", "query_failed")
                     .put("code", if (throwable is ActiveDisplayUnavailableException) "DISPLAY_UNAVAILABLE" else "OBSERVATION_FAILED")
-                    .put("ui_tree_note", "动作已执行，但后续观察失败；旧节点与坐标已失效，请先重新观察，不要重复动作")
-                    .toString(),
+                    .put("ui_tree_note", "动作已执行，但后续观察失败；旧节点与坐标已失效，请先重新观察，不要重复动作"),
                 image = null,
                 coordinateSpace = null,
                 elementObservation = null,
@@ -532,7 +529,7 @@ internal class GuiInteractionTools(
                 errorResult("NO_OBSERVATION", "请先调用 observe_screen 获取 UI 节点")
             ObservationReferencePolicy.Status.ID_REQUIRED -> errorResult(
                 "OBSERVATION_ID_REQUIRED",
-                "节点动作必须携带同一次 observe_screen 返回的 observation_id",
+                "从最新的 observe_screen 或 after 取出与 index 配对的 observation_id",
             )
             ObservationReferencePolicy.Status.STALE -> errorResult(
                 "STALE_OBSERVATION",

@@ -62,14 +62,32 @@ internal class UiSettleGate(
     private val changed = lock.newCondition()
     private var sequence = 0L
     private var lastEventAtMs = 0L
+    private var lastDisplayId: Int? = null
+    private var lastWindowId: Int? = null
 
     fun currentSequence(): Long = lock.withLock { sequence }
 
-    fun recordActivity(nowMs: Long = clockMs()) {
+    fun recordActivity(nowMs: Long = clockMs(), displayId: Int? = null, windowId: Int? = null) {
         lock.withLock {
             sequence++
             lastEventAtMs = nowMs
+            lastDisplayId = displayId
+            lastWindowId = windowId
             changed.signalAll()
+        }
+    }
+
+    /** 窗口切换会更换目标窗口，因此只按显示屏过滤，内容事件还需匹配当前窗口。 */
+    fun awaitChange(sinceSequence: Long, displayId: Int, timeoutMs: Long, windowId: Int? = null) {
+        lock.withLock {
+            var remaining = TimeUnit.MILLISECONDS.toNanos(timeoutMs)
+            while (remaining > 0L) {
+                if (sequence > sinceSequence &&
+                    (lastDisplayId == null || lastDisplayId == displayId) &&
+                    (windowId == null || lastWindowId == null || lastWindowId == windowId)
+                ) return
+                remaining = changed.awaitNanos(remaining)
+            }
         }
     }
 

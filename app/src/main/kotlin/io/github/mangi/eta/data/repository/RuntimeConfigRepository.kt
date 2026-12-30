@@ -10,6 +10,7 @@ import io.github.mangi.eta.data.model.GeminiProviderSetting
 import io.github.mangi.eta.data.model.AnthropicProviderSetting
 import io.github.mangi.eta.data.model.AssistantOverlaySettings
 import io.github.mangi.eta.data.model.ConversationTitleSettings
+import io.github.mangi.eta.data.model.InputPredictionSettings
 import io.github.mangi.eta.data.model.Model
 import io.github.mangi.eta.data.model.ModelReasoningCapabilities
 import io.github.mangi.eta.data.model.ProviderSetting
@@ -69,6 +70,12 @@ internal object RuntimeConfigRepository {
         SettingsDataStore.setConversationTitleSettings(settings)
     }
 
+    fun inputPredictionSettingsFlow() = SettingsDataStore.inputPredictionSettingsFlow()
+
+    suspend fun setInputPredictionSettings(settings: InputPredictionSettings) {
+        SettingsDataStore.setInputPredictionSettings(settings)
+    }
+
     fun assistantOverlaySettingsFlow() = SettingsDataStore.assistantOverlaySettingsFlow()
 
     suspend fun setAssistantOverlaySettings(settings: AssistantOverlaySettings) {
@@ -124,16 +131,33 @@ internal object RuntimeConfigRepository {
     ): AgentModelClient.ModelConfig? {
         val settings = SettingsDataStore.conversationTitleSettings()
         if (!settings.enabled) return null
-        val customModelId = settings.modelId?.takeIf { it.isNotBlank() }
-        val base = if (customModelId != null) {
+        val base = conversationModelConfig(settings.modelId, conversationModelId) ?: return null
+        return applyTitleGenerationSettings(base, settings)
+    }
+
+    suspend fun inputPredictionConfig(
+        settings: InputPredictionSettings,
+        conversationModelId: String?,
+        conversationEffort: ReasoningEffort,
+    ): AgentModelClient.ModelConfig? {
+        if (!settings.enabled) return null
+        val base = conversationModelConfig(settings.modelId, conversationModelId) ?: return null
+        val effort = base.reasoningCapabilities?.normalize(settings.resolvedReasoningEffort ?: conversationEffort)
+            ?: ReasoningEffort.OFF
+        return base.withoutTools(effort).copy(systemPrompt = "")
+    }
+
+    private suspend fun conversationModelConfig(
+        customModelId: String?,
+        conversationModelId: String?,
+    ): AgentModelClient.ModelConfig? {
+        if (!customModelId.isNullOrBlank()) {
             ProviderRepository.ensureBuiltInsMerged()
             ProviderRepository.allProviders().enabledModel(customModelId)?.let { (provider, model) ->
-                buildRuntimeConfig(provider, model)
+                return buildRuntimeConfig(provider, model)
             }
-        } else {
-            null
-        } ?: runtimeConfigFor(conversationModelId) ?: return null
-        return applyTitleGenerationSettings(base, settings)
+        }
+        return runtimeConfigFor(conversationModelId)
     }
 
     internal fun applyTitleGenerationSettings(
@@ -160,7 +184,11 @@ internal object RuntimeConfigRepository {
             }
             else -> base.effectiveReasoningEffort
         }
-        return base.copy(
+        return base.withoutTools(effort)
+    }
+
+    private fun AgentModelClient.ModelConfig.withoutTools(effort: ReasoningEffort): AgentModelClient.ModelConfig =
+        copy(
             terminalTools = false,
             browserTools = false,
             deviceDirectTools = false,
@@ -172,7 +200,6 @@ internal object RuntimeConfigRepository {
             thinkingEnabled = effort.enablesReasoning,
             reasoningEffort = effort,
         )
-    }
 
     /**
      * 解析 Subagent 实际运行所用的模型配置与运行护栏。

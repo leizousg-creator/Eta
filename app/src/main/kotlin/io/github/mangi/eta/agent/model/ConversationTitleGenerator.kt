@@ -1,20 +1,12 @@
 package io.github.mangi.eta.agent.model
 
-import io.github.mangi.eta.agent.runtime.AgentRunController
-import io.github.mangi.eta.data.repository.RuntimeConfigRepository
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.withTimeout
 import io.github.mangi.eta.agent.model.provider.AgentModelClient
 import io.github.mangi.eta.agent.model.provider.AgentProviderClient
-import io.github.mangi.eta.agent.model.provider.AssistantBlockKind
-import io.github.mangi.eta.agent.model.provider.AssistantStopReason
 import io.github.mangi.eta.agent.model.provider.ProviderClientFactory
-import io.github.mangi.eta.agent.model.provider.ProviderEvent
 import io.github.mangi.eta.agent.model.provider.ProviderRequest
 import io.github.mangi.eta.agent.model.provider.ProviderRequestPurpose
+import io.github.mangi.eta.agent.model.provider.completeToolFreeText
+import io.github.mangi.eta.data.repository.RuntimeConfigRepository
 
 /**
  * 在新对话首轮完成后基于用户首条消息与助手回复自动提炼简短标题。
@@ -36,44 +28,15 @@ internal class ConversationTitleGenerator(
     ): String? {
         val snippet = buildUserInputSnippet(userPrompt, assistantReply) ?: return null
         val config = loadConfig(conversationModelId) ?: return null
-        val raw = withTimeout(timeoutMs) { request(config, snippet) }
-        return raw?.let(::sanitizeTitle)
-    }
-
-    private suspend fun request(
-        config: AgentModelClient.ModelConfig,
-        snippet: String,
-    ): String? = coroutineScope {
-        val controller = AgentRunController()
         val messages = listOf(
             AgentMessage.system(SYSTEM_PROMPT),
             AgentMessage.userText(snippet),
         )
-        // Provider 请求阻塞在 HTTP 流读取上，超时或上层取消时通过 controller 中止底层连接。
-        val work = async(Dispatchers.IO) {
-            val response = providerFor(config).complete(
-                ProviderRequest(
-                    config = config,
-                    messages = messages,
-                    purpose = ProviderRequestPurpose.TITLE_GENERATION,
-                ),
-                controller,
-            ) { event ->
-                if (event is ProviderEvent.HostedToolStarted ||
-                    (event is ProviderEvent.BlockStart && event.kind == AssistantBlockKind.TOOL_CALL)
-                ) {
-                    throw IllegalStateException("title_generator_tool_call_rejected")
-                }
-            }
-            if (response.stopReason != AssistantStopReason.END_TURN) return@async null
-            response.assistantMessage.textContent
-        }
-        try {
-            work.await()
-        } catch (cancelled: CancellationException) {
-            controller.cancel()
-            throw cancelled
-        }
+        val raw = providerFor(config).completeToolFreeText(
+            ProviderRequest(config, messages, purpose = ProviderRequestPurpose.TITLE_GENERATION),
+            timeoutMs,
+        )
+        return raw?.let(::sanitizeTitle)
     }
 
     internal companion object {

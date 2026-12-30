@@ -67,12 +67,11 @@ class AgentAfterActionSummaryTest {
         val summary = AgentAfterActionSummary.build(
             before = observation("o1", "app", listOf(node(0, "旧节点"))),
             observation = Observation(
-                content = JSONObject()
+                metadata = JSONObject()
                     .put("ui_tree_status", "timeout")
                     .put("ui_tree_note", "节点查询超时；可请求截图确认当前界面")
                     .put("code", "OBSERVATION_FAILED")
-                    .put("focus", JSONObject().put("source", "unavailable"))
-                    .toString(),
+                    .put("focus", JSONObject().put("source", "unavailable")),
                 image = null,
                 elementObservation = null,
                 coordinateSpace = null,
@@ -89,7 +88,7 @@ class AgentAfterActionSummaryTest {
     }
 
     private fun summarize(before: ElementObservation?, after: ElementObservation) =
-        AgentAfterActionSummary.build(before, Observation("{}", null, after, null))
+        AgentAfterActionSummary.build(before, Observation(JSONObject(), null, after, null))
 
     private fun observation(id: String, pkg: String, nodes: List<UiNode>) = ElementObservation(
         id = id, source = ElementSource.ACCESSIBILITY, packageName = pkg, windowId = 1,

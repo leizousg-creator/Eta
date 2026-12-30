@@ -55,6 +55,8 @@ internal data class AgentChatUiState(
     val proactiveCallbacks: ProactiveHomeCallbacks = ProactiveHomeCallbacks.Empty,
     val composerState: ComposerUiState = ComposerUiState(),
     val composerCallbacks: ComposerCallbacks = ComposerCallbacks.Empty,
+    /** 本轮灰字仅随会话保存在内存中，接受前不属于草稿。 */
+    val inputPrediction: String? = null,
 ) {
     val canCompactContext: Boolean get() = !isStreaming && messageEdit == null && history.any {
         !it.contextSummary && (it.role == "assistant" || it.role == "tool")

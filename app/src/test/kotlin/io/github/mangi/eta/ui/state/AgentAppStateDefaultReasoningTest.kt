@@ -6,6 +6,7 @@ import io.github.mangi.eta.agent.runtime.ipc.AgentRuntimeWire
 import io.github.mangi.eta.config.Prefs
 import io.github.mangi.eta.data.datastore.SettingsDataStore
 import io.github.mangi.eta.data.db.EtaDatabase
+import io.github.mangi.eta.data.model.InputPredictionSettings
 import io.github.mangi.eta.data.model.Model
 import io.github.mangi.eta.data.model.ModelReasoningCapabilities
 import io.github.mangi.eta.data.model.OpenAiCompatibleProviderSetting
@@ -160,6 +161,31 @@ class AgentAppStateDefaultReasoningTest {
         prefs.edit().putString(Prefs.Keys.AGENT_DEFAULT_REASONING_EFFORT, ReasoningEffort.MAX.wireValue).commit()
         ShadowLooper.idleMainLooper()
         assertEquals(ReasoningEffort.LOW, state.homeState.reasoningEffort)
+    }
+
+    @Test
+    fun predictionFollowsConversationAndAllowsIndependentModelAndEffortOverrides() = runBlocking {
+        val defaults = InputPredictionSettings()
+        val follow = RuntimeConfigRepository.inputPredictionConfig(defaults, "model-limited", ReasoningEffort.LOW)!!
+        assertEquals("limited-reasoning", follow.model)
+        assertEquals(ReasoningEffort.LOW, follow.reasoningEffort)
+
+        val custom = defaults.copy(modelId = "model-limited")
+        val normalized = RuntimeConfigRepository.inputPredictionConfig(custom, "model-full", ReasoningEffort.HIGH)!!
+        assertEquals("limited-reasoning", normalized.model)
+        assertEquals(ReasoningEffort.MEDIUM, normalized.reasoningEffort)
+
+        val override = defaults.copy(reasoningEffort = ReasoningEffort.OFF.wireValue)
+        val off = RuntimeConfigRepository.inputPredictionConfig(override, "model-full", ReasoningEffort.HIGH)!!
+        assertFalse(off.thinkingEnabled)
+        val fallback = RuntimeConfigRepository.inputPredictionConfig(
+            custom.copy(modelId = "removed"), "model-full", ReasoningEffort.HIGH,
+        )!!
+        assertEquals("full-reasoning", fallback.model)
+        assertEquals(ReasoningEffort.HIGH, fallback.reasoningEffort)
+        assertEquals(null, RuntimeConfigRepository.inputPredictionConfig(
+            custom.copy(enabled = false), "model-full", ReasoningEffort.HIGH,
+        ))
     }
 
     private fun seedProviders() = runBlocking {

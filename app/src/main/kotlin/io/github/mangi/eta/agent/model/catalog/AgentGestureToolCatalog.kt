@@ -5,6 +5,9 @@ import org.json.JSONObject
 
 /** 屏幕手势与节点交互工具 schema。 */
 internal object AgentGestureToolCatalog {
+    private const val NODE_REFERENCE =
+        "index 与 observation_id 必须来自同一次观察，取最新的 observe_screen 或动作返回的 after。过期时先重新观察。"
+
     fun appendTo(tools: JSONArray) {
         tools
             .put(
@@ -26,7 +29,7 @@ internal object AgentGestureToolCatalog {
             .put(
                 AgentToolSchema.function(
                     name = "tap_area",
-                    description = "点击矩形区域中心。大按钮、大列表项和可见文字区域优先用这个工具；坐标系同 tap，必须显式填写 coordinate_space。",
+                    description = "没有可用节点时点击已知矩形区域的中心。坐标系同 tap，必须显式填写 coordinate_space。",
                     parameters = JSONObject()
                         .put("type", "object")
                         .put(
@@ -44,7 +47,7 @@ internal object AgentGestureToolCatalog {
             .put(
                 AgentToolSchema.function(
                     name = "tap_element",
-                    description = "点击指定观察快照中的 UI 节点。index 与 observation_id 必须来自同一次最近的 observe_screen；若观察已过期，先重新观察。Runtime 会在执行前确认 Eta 无障碍服务已经连接。",
+                    description = "点击 UI 节点。" + NODE_REFERENCE,
                     parameters = JSONObject()
                         .put("type", "object")
                         .put(
@@ -54,13 +57,13 @@ internal object AgentGestureToolCatalog {
                                     "index",
                                     JSONObject()
                                         .put("type", "integer")
-                                        .put("description", "同一次 observe_screen 返回的 UI 节点 index。")
+                                        .put("description", "最新 observe_screen 或 after 中的 UI 节点编号。")
                                 )
                                 .put(
                                     "observation_id",
                                     JSONObject()
                                         .put("type", "string")
-                                        .put("description", "与 index 来自同一次最近 observe_screen 的 observation_id。")
+                                        .put("description", "与 index 配对的最新观察编号。")
                                 )
                         )
                         .put("required", JSONArray().put("index").put("observation_id"))
@@ -91,7 +94,7 @@ internal object AgentGestureToolCatalog {
             .put(
                 AgentToolSchema.function(
                     name = "long_press_element",
-                    description = "长按指定观察快照中的 UI 节点。index 与 observation_id 必须来自同一次最近的 observe_screen；若观察已过期，先重新观察。Runtime 会在执行前确认 Eta 无障碍服务已经连接。",
+                    description = "长按 UI 节点。" + NODE_REFERENCE,
                     parameters = JSONObject()
                         .put("type", "object")
                         .put(
@@ -101,13 +104,13 @@ internal object AgentGestureToolCatalog {
                                     "index",
                                     JSONObject()
                                         .put("type", "integer")
-                                        .put("description", "同一次 observe_screen 返回的 UI 节点 index。")
+                                        .put("description", "最新 observe_screen 或 after 中的 UI 节点编号。")
                                 )
                                 .put(
                                     "observation_id",
                                     JSONObject()
                                         .put("type", "string")
-                                        .put("description", "与 index 来自同一次最近 observe_screen 的 observation_id。")
+                                        .put("description", "与 index 配对的最新观察编号。")
                                 )
                                 .put(
                                     "duration_ms",
@@ -172,7 +175,7 @@ internal object AgentGestureToolCatalog {
             .put(
                 AgentToolSchema.function(
                     name = "scroll_element",
-                    description = "按内容浏览方向滚动指定观察快照中的可滚动 UI 节点：down 显示下方内容，up 显示上方内容，left 显示左侧内容，right 显示右侧内容。index 与 observation_id 必须来自同一次最近的 observe_screen；若观察已过期，先重新观察。Runtime 会在执行前确认 Eta 无障碍服务已经连接。",
+                    description = "滚动指定节点。down 显示下方内容，up 显示上方内容，left 显示左侧内容，right 显示右侧内容。" + NODE_REFERENCE,
                     parameters = JSONObject()
                         .put("type", "object")
                         .put(
@@ -182,13 +185,13 @@ internal object AgentGestureToolCatalog {
                                     "index",
                                     JSONObject()
                                         .put("type", "integer")
-                                        .put("description", "同一次 observe_screen 返回的可滚动 UI 节点 index。")
+                                        .put("description", "最新 observe_screen 或 after 中的可滚动节点编号。")
                                 )
                                 .put(
                                     "observation_id",
                                     JSONObject()
                                         .put("type", "string")
-                                        .put("description", "与 index 来自同一次最近 observe_screen 的 observation_id。")
+                                        .put("description", "与 index 配对的最新观察编号。")
                                 )
                                 .put(
                                     "direction",

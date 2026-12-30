@@ -88,15 +88,22 @@ internal object AgentPromptBuilder {
 
     private val WEB_AND_BROWSER_TOOL_NAMES = setOf("web_search", "fetch_url", "browser_use")
 
+    private const val GUI_TREE_GUIDE =
+        "- 默认调用 observe_screen 获取 UI 树。目标缺失且 ui_tree_truncated=true 时，先提高 max_nodes。"
+    private const val GUI_SCREENSHOT_GUIDE =
+        "- 空树时可能自动附图，screenshot.attached=true 时直接看图。节点不足以定位目标或任务依赖视觉内容且尚无图时，再传 include_screenshot=true（保持 include_ui_tree=true 同步刷新，禁止把新截图与旧节点混用）。"
+    private const val GUI_AFTER_GUIDE =
+        "- 动作后先读 after。信息足够时直接续用其中的 observation_id 和 index，不要例行调用 observe_screen 或 wait。screen_changed=false 时先核对控件状态，勿原样重复动作。"
+
     /**
      * 面向外部 MCP 客户端的自包含 GUI 操作规范（通过 `McpServerToolBridge.instructions` 下发）。
      * 内部会话另行按可见工具集注入精炼版 `<gui>` 段落。
      */
     const val GUI_OPERATION_GUIDE =
         "GUI 操作规范：\n" +
-            "- 观察屏幕默认按原参数调用 observe_screen（仅 UI 树，不附截图）；仅在节点为空、目标无法唯一识别，或界面以 Canvas、地图、图片、二维码等视觉内容为主、任务依赖颜色/图像/空间布局时，显式设置 include_screenshot=true（保持 include_ui_tree=true，禁止把新截图与旧节点混用）；树被截断但语义仍有效时先提高 max_nodes。\n" +
-            "- 点击可见控件优先 tap_element/tap_area，节点动作必须携带同一次观察的 observation_id；坐标工具必须标明 coordinate_space（看截图用 normalized 0–999，坐标来自 ui_nodes 用 screen）；输入文本直接用 type_text（指定 index 不必先点击，中文与长文本直接传入不经剪贴板，搜索/发送设 submit=true）；scroll 方向表示要显示的内容方向（如 down 显示下方内容）。\n" +
-            "- 成功的点击、滑动、type_text 与按键会在 after 字段附带新界面（observation_id 与精简节点）：先读 after 判断是否生效，screen_changed=false 说明动作可能未起作用，应换目标或方式，勿原样重复；after 足够时直接续用其 observation_id，不要例行调用 observe_screen 或 wait；仅当后续步骤强依赖特定文本或应用出现时用 wait_for_text/wait_for_package。\n" +
+            "$GUI_TREE_GUIDE\n$GUI_SCREENSHOT_GUIDE\n" +
+            "- 点击控件优先 tap_element，节点动作的 index 和 observation_id 必须来自同一次观察。无可用节点时用 tap_area 或 tap，标明 coordinate_space（看截图用 normalized 0–999，坐标来自 ui_nodes 用 screen）。输入文本直接用 type_text（指定 index 不必先点击，中文与长文本直接传入不经剪贴板）。scroll 方向表示要显示的内容方向（如 down 显示下方内容）。\n" +
+            "$GUI_AFTER_GUIDE 仅在需要等待特定文本或应用出现时用 wait_for_text/wait_for_package。\n" +
             "- launch_app 与 open_uri 默认使用智能画布分流（display=auto）：目标应用已在主屏前台时直接操作主屏，跨应用任务优先在后台虚拟屏静默执行（observe_screen 返回 canvas=virtual）；仅在用户明确要求当面打开时设 display=main。后台到达付款确认/二维码/安全窗口或需用户查看接管时再调用 present_to_user，纯后台查询勿调用。\n" +
             "- 同一手机的 GUI 阶段由 Runtime 排队独占，完成后调用 release_gui 主动释放；释放、用户接管、或返回 ACTION_OUTCOME_UNKNOWN / DIRECTION_MISMATCH / DISPLAY_UNAVAILABLE 后旧观察与坐标失效，必须重新观察或重启目标应用；返回无障碍不可用错误时动作未执行，不要改用坐标或 Shell 重放。"
 
@@ -327,9 +334,10 @@ internal object AgentPromptBuilder {
         if (hasGuiTools) {
             appendLine()
             appendLine("<gui>")
-            appendLine("- 默认调用 observe_screen 仅获取 UI 树；节点为空、目标无法唯一识别或依赖图像、地图、二维码等视觉内容时，再传 include_screenshot=true（保持 include_ui_tree=true 同步刷新，禁止把新截图与旧节点混用）。")
-            appendLine("- 点击优先用 tap_element 或 tap_area，输入文本直接用 type_text（中文与长文本直接传入，不经剪贴板）；用户明确要求发送消息时直接完成发送，不追加二次确认。")
-            appendLine("- 成功动作返回的 after 已附带新界面与 observation_id；先读 after，screen_changed=false 时更换目标或方式，after 信息足够时直接续用其 observation_id，不要例行调用 observe_screen 或 wait。")
+            appendLine(GUI_TREE_GUIDE)
+            appendLine(if (config.supportsImageInput) GUI_SCREENSHOT_GUIDE else "- 当前模型不接收图片，不要请求截图。")
+            appendLine("- 点击优先用 tap_element，无可用节点时再用 tap_area 或 tap。输入文本直接用 type_text（中文与长文本直接传入，不经剪贴板）。用户明确要求发送消息时直接完成发送，不追加二次确认。")
+            appendLine(GUI_AFTER_GUIDE)
             appendLine("- 跨应用任务默认在后台虚拟屏静默执行，仅在用户明确要求当面打开时设 display=main；后台到达付款、验证或安全页面时调用 present_to_user 交还用户。阶段完成后调用 release_gui；释放、用户接管或状态失配后先重新观察；无障碍不可用报错时动作未执行，不要改用坐标或 Shell 重放。")
             appendLine("</gui>")
         }

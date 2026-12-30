@@ -2,9 +2,11 @@ package io.github.mangi.eta.ui.components.chat
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
@@ -25,6 +27,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -42,13 +45,20 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.appendInlineContent
+import androidx.compose.foundation.text.contextmenu.builder.item
+import androidx.compose.foundation.text.contextmenu.modifier.appendTextContextMenuComponents
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -68,8 +78,11 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.InterceptPlatformTextInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
@@ -77,28 +90,43 @@ import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.Placeholder
+import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.LineHeightStyle
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.offset
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.util.lerp
 import io.github.mangi.eta.R
 import io.github.mangi.eta.data.model.ReasoningEffort
 import io.github.mangi.eta.data.repository.SpeechSettingsRepository
 import io.github.mangi.eta.ui.markdown.EditorialLineHeightStyle
+import io.github.mangi.eta.ui.markdown.graphemeBoundaries
 import io.github.mangi.eta.ui.model.AgentContextUsageUi
 import io.github.mangi.eta.ui.model.PendingFileReferenceUi
 import io.github.mangi.eta.ui.model.PendingImageUi
 import io.github.mangi.eta.ui.model.QueuedMessageUi
 import io.github.mangi.eta.ui.model.QuotedMessageUi
 import androidx.compose.foundation.layout.height
-import androidx.compose.ui.text.style.TextOverflow
 import io.github.mangi.eta.ui.components.SpeechDictationButton
 import io.github.mangi.eta.ui.components.SpeechInputFeedback
 import io.github.mangi.eta.ui.components.chat.composer.ComposerGhostArgumentHint
 import io.github.mangi.eta.ui.components.chat.composer.ComposerTextFieldSyncEffect
+import io.github.mangi.eta.ui.components.chat.composer.PredictionInputConnection
 import io.github.mangi.eta.ui.components.chat.composer.composerHardwareKeyHandler
+import io.github.mangi.eta.ui.components.chat.composer.composerScrollFade
 import io.github.mangi.eta.ui.components.chat.composer.drawComposerInlineTokenPills
 import io.github.mangi.eta.ui.components.chat.composer.rememberComposerInputTransformation
 import io.github.mangi.eta.ui.components.chat.composer.rememberComposerOutputTransformation
@@ -140,6 +168,7 @@ import io.github.mangi.eta.ui.components.label
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 
+private const val CollapsedComposerMaxLines = 10
 private val SendButtonVisualSize = ChatInputActionIconSize
 private val SendIconSize = 16.dp
 private val StopIconSize = 13.dp
@@ -151,6 +180,8 @@ private val StopIconSize = 13.dp
 @Composable
 internal fun AgentChatInputBar(
     conversationKey: String? = null,
+    expanded: Boolean,
+    onExpandedChange: (Boolean) -> Unit,
     input: String,
     isCompacting: Boolean,
     contextUsage: AgentContextUsageUi,
@@ -190,6 +221,7 @@ internal fun AgentChatInputBar(
     onInputBarHeightChanged: ((Int) -> Unit)? = null,
     glassBackdrop: Backdrop? = null,
     placeholderOverride: String? = null,
+    inputPrediction: String? = null,
     modifier: Modifier = Modifier,
 ) {
     val keyboard = LocalSoftwareKeyboardController.current
@@ -214,6 +246,7 @@ internal fun AgentChatInputBar(
                 textFieldState.text.toString().trim()
             }
             textFieldState.clearText()
+            onExpandedChange(false)
             onSubmit(toSubmit)
         },
         onResult = { recognized ->
@@ -248,6 +281,27 @@ internal fun AgentChatInputBar(
     val canSend = textFieldState.text.isNotBlank() ||
         pendingImages.isNotEmpty() ||
         pendingFileReferences.isNotEmpty()
+
+    // 普通草稿仅存在于编辑器中。只在前台空输入框出现或消失时通知会话层。
+    val canPredict = textFieldState.text.isEmpty() && textFieldState.composition == null &&
+        pendingImages.isEmpty() && pendingFileReferences.isEmpty() && !dictationState.active &&
+        !isEditingMessage && !composerState.isPopupVisible && composerState.pendingTextEdit == null
+    if (conversationKey != null && canPredict) {
+        LifecycleResumeEffect(conversationKey, composerCallbacks) {
+            composerCallbacks.onPredictionTargetChanged(conversationKey)
+            onPauseOrDispose { composerCallbacks.onPredictionTargetChanged(null) }
+        }
+    }
+    val prediction = inputPrediction?.takeIf { canPredict && !isStreaming && !isCompacting }
+    val currentPrediction by rememberUpdatedState(prediction)
+    val acceptLabel = stringResource(R.string.input_prediction_accept)
+    val acceptPrediction: () -> Boolean = {
+        val text = currentPrediction
+        if (text != null && textFieldState.text.isEmpty() && textFieldState.composition == null) {
+            textFieldState.setTextAndPlaceCursorAtEnd(text)
+            true
+        } else false
+    }
 
     LaunchedEffect(isEditingMessage, inputSyncVersion) {
         // 编辑态与排队消息撤回由外部业务状态驱动；普通输入只保留在本地，避免每个字符把聊天舞台
@@ -445,12 +499,14 @@ internal fun AgentChatInputBar(
         )
         val inputShape = remember { GlassShape(24.dp) }
         var inputContainerTopPx by remember { mutableFloatStateOf(0f) }
+        // 展开后，附件、思考和上下文菜单停靠在操作行上方，避免被顶栏裁切。
+        val popupAnchor = Modifier.onGloballyPositioned { coordinates ->
+            inputContainerTopPx = coordinates.boundsInWindow().top
+        }
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .onGloballyPositioned { coordinates ->
-                    inputContainerTopPx = coordinates.boundsInWindow().top
-                },
+                .then(if (expanded) Modifier else popupAnchor),
         ) {
             Column(
                 modifier = Modifier
@@ -487,12 +543,47 @@ internal fun AgentChatInputBar(
                     )
                     .padding(horizontal = 10.dp, vertical = 8.dp),
             ) {
+                val textScrollState = rememberScrollState()
+                val expansion = animateFloatAsState(
+                    targetValue = if (expanded) 1f else 0f,
+                    animationSpec = tween(if (expanded) 240 else 200),
+                    label = "chat_input_expansion",
+                )
+                var textLayoutResult by remember { mutableStateOf<TextLayoutResult?>(null) }
+                // 展开期间可能删改或发送草稿，按最新排版确定收起高度。
+                val compactTextHeight by remember {
+                    derivedStateOf {
+                        textLayoutResult?.let {
+                            it.getLineBottom(minOf(it.lineCount, CollapsedComposerMaxLines) - 1).toInt()
+                        } ?: 0
+                    }
+                }
+                var compactHeight by remember(prediction, compactTextHeight) { mutableIntStateOf(compactTextHeight) }
+                val maxLines = if (expanded) Int.MAX_VALUE else CollapsedComposerMaxLines
                 Box(
                     modifier = Modifier
+                        .weight(1f, fill = false)
                         .fillMaxWidth()
                         .defaultMinSize(minHeight = 36.dp)
-                        .padding(horizontal = 6.dp, vertical = 5.dp),
+                        .padding(horizontal = 6.dp, vertical = 5.dp)
+                        .layout { measurable, constraints ->
+                            // 只在布局阶段读取进度，底部操作行不参与动画。
+                            val progress = expansion.value
+                            val viewport = if (!expanded && progress == 0f) {
+                                constraints
+                            } else {
+                                val start = compactHeight.coerceIn(constraints.minHeight, constraints.maxHeight)
+                                val height = lerp(start, constraints.maxHeight, progress)
+                                if (expanded) constraints.copy(minHeight = height, maxHeight = height)
+                                else constraints.copy(minHeight = height)
+                            }
+                            val editor = measurable.measure(viewport)
+                            if (!expanded && progress == 0f) compactHeight = editor.height
+                            layout(editor.width, editor.height) { editor.placeRelative(0, 0) }
+                        }
+                        .composerScrollFade(textScrollState),
                     contentAlignment = Alignment.TopStart,
+                    propagateMinConstraints = !expanded && prediction == null,
                 ) {
                     // 占位文字与输入正文共用同一行高，首字输入时基线不跳动。
                     val inputTextStyle = MiuixTheme.textStyles.body1.copy(
@@ -500,7 +591,14 @@ internal fun AgentChatInputBar(
                         lineHeightStyle = EditorialLineHeightStyle,
                     )
                     val character = LocalRoleplayChat.current
-                    if (textFieldState.text.isBlank()) {
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = prediction != null,
+                        enter = fadeIn(tween(150)),
+                        exit = ExitTransition.None,
+                    ) {
+                        prediction?.let { InputPredictionHint(it, inputTextStyle, maxLines) }
+                    }
+                    if (prediction == null && textFieldState.text.isBlank()) {
                         val hintColor by animateColorAsState(
                             targetValue = when {
                                 isHoldingSpeech && holdCancelling -> StatusError
@@ -528,8 +626,6 @@ internal fun AgentChatInputBar(
                             color = hintColor,
                         )
                     }
-                    val textScrollState = rememberScrollState()
-                    var textLayoutResult by remember { mutableStateOf<TextLayoutResult?>(null) }
                     val composerInputTransformation = rememberComposerInputTransformation(
                         textFieldState = textFieldState,
                         tokens = composerState.inlineTokens,
@@ -540,36 +636,50 @@ internal fun AgentChatInputBar(
                         tokens = composerState.inlineTokens,
                         armedTokenId = composerState.armedTokenId,
                     )
-                    BasicTextField(
-                        state = textFieldState,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .focusRequester(focusRequester)
-                            .composerHardwareKeyHandler(
-                                isPopupVisible = composerState.isPopupVisible,
-                                isComposing = { textFieldState.composition != null },
-                                callbacks = composerCallbacks,
-                            )
-                            .drawComposerInlineTokenPills(
-                                textLayoutResultProvider = { textLayoutResult },
-                                scrollState = textScrollState,
-                                tokens = composerState.inlineTokens,
-                                armedTokenId = composerState.armedTokenId,
-                                primaryColor = MiuixTheme.colorScheme.primary,
-                                isDark = isDark,
+                    InterceptPlatformTextInput(interceptor = { request, next ->
+                        next.startInputMethod { info ->
+                            PredictionInputConnection(request.createInputConnection(info), textFieldState) { currentPrediction }
+                        }
+                    }) {
+                        BasicTextField(
+                            state = textFieldState,
+                            modifier = Modifier
+                                .then(if (expanded || prediction != null) Modifier.matchParentSize() else Modifier.fillMaxWidth())
+                                .appendTextContextMenuComponents {
+                                    if (currentPrediction != null) {
+                                        item(key = R.string.input_prediction_accept, label = acceptLabel) {
+                                            if (acceptPrediction()) close()
+                                        }
+                                    }
+                                }
+                                .focusRequester(focusRequester)
+                                .composerHardwareKeyHandler(
+                                    isPopupVisible = composerState.isPopupVisible,
+                                    isComposing = { textFieldState.composition != null },
+                                    onSpace = acceptPrediction,
+                                    callbacks = composerCallbacks,
+                                )
+                                .drawComposerInlineTokenPills(
+                                    textLayoutResultProvider = { textLayoutResult },
+                                    scrollState = textScrollState,
+                                    tokens = composerState.inlineTokens,
+                                    armedTokenId = composerState.armedTokenId,
+                                    primaryColor = MiuixTheme.colorScheme.primary,
+                                    isDark = isDark,
+                                ),
+                            inputTransformation = composerInputTransformation,
+                            outputTransformation = composerOutputTransformation,
+                            scrollState = textScrollState,
+                            onTextLayout = { getResult -> textLayoutResult = getResult() },
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Default),
+                            textStyle = inputTextStyle.copy(color = MiuixTheme.colorScheme.onSurface),
+                            cursorBrush = SolidColor(MiuixTheme.colorScheme.primary),
+                            lineLimits = TextFieldLineLimits.MultiLine(
+                                minHeightInLines = 1,
+                                maxHeightInLines = maxLines,
                             ),
-                        inputTransformation = composerInputTransformation,
-                        outputTransformation = composerOutputTransformation,
-                        scrollState = textScrollState,
-                        onTextLayout = { getResult -> textLayoutResult = getResult() },
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Default),
-                        textStyle = inputTextStyle.copy(color = MiuixTheme.colorScheme.onSurface),
-                        cursorBrush = SolidColor(MiuixTheme.colorScheme.primary),
-                        lineLimits = TextFieldLineLimits.MultiLine(
-                            minHeightInLines = 1,
-                            maxHeightInLines = 6,
-                        ),
-                    )
+                        )
+                    }
                     ComposerGhostArgumentHint(
                         hint = composerState.ghostArgumentHint,
                         leadingCommandToken = composerState.claimedCommandToken,
@@ -580,12 +690,18 @@ internal fun AgentChatInputBar(
                 }
 
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = ChatInputActionSize)
+                        .then(if (expanded) popupAnchor else Modifier),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                         if (isEditingMessage) {
                             IconButton(
-                                onClick = onCancelMessageEdit,
+                                onClick = {
+                                    onExpandedChange(false)
+                                    onCancelMessageEdit()
+                                },
                                 minWidth = ChatInputActionSize,
                                 minHeight = ChatInputActionSize,
                             ) {
@@ -614,20 +730,21 @@ internal fun AgentChatInputBar(
                             )
 
                             Spacer(modifier = Modifier.width(2.dp))
-
-                            if (availableReasoningEfforts.isNotEmpty()) {
-                                ThinkingEffortChip(
-                                    effort = reasoningEffort,
-                                    options = availableReasoningEfforts,
-                                    enabled = !isStreaming,
-                                    glassBackdrop = glassBackdrop,
-                                    inputContainerTopPx = inputContainerTopPx,
-                                    onEffortChange = onReasoningEffortChange,
-                                )
-                            }
                         }
 
-                        Spacer(modifier = Modifier.weight(1f))
+                        if (!isEditingMessage && availableReasoningEfforts.isNotEmpty()) {
+                            ThinkingEffortChip(
+                                effort = reasoningEffort,
+                                options = availableReasoningEfforts,
+                                enabled = !isStreaming,
+                                glassBackdrop = glassBackdrop,
+                                inputContainerTopPx = inputContainerTopPx,
+                                onEffortChange = onReasoningEffortChange,
+                                modifier = Modifier.weight(1f),
+                            )
+                        } else {
+                            Spacer(modifier = Modifier.weight(1f))
+                        }
 
                         if (showContextUsage && contextUsage.contextTokens != null) {
                             AgentContextUsageButton(
@@ -638,6 +755,24 @@ internal fun AgentChatInputBar(
                             )
                             Spacer(modifier = Modifier.width(2.dp))
                         }
+
+                        IconButton(
+                            onClick = { onExpandedChange(!expanded) },
+                            minWidth = 34.dp,
+                            minHeight = 34.dp,
+                        ) {
+                            Icon(
+                                imageVector = ImageVector.vectorResource(
+                                    if (expanded) R.drawable.ic_minimize else R.drawable.ic_expand,
+                                ),
+                                contentDescription = stringResource(
+                                    if (expanded) R.string.chat_minimize_input else R.string.chat_expand_input,
+                                ),
+                                modifier = Modifier.size(20.dp),
+                                tint = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.68f),
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(2.dp))
 
                         if (recognitionEnabled) {
                             SpeechDictationButton(
@@ -658,6 +793,7 @@ internal fun AgentChatInputBar(
                                 }
                                 val submittedText = textFieldState.text.toString()
                                 textFieldState.clearText()
+                                onExpandedChange(false)
                                 if (interrupt) {
                                     onInterruptAndSubmit(submittedText)
                                 } else {
@@ -777,6 +913,91 @@ internal fun AgentChatInputBar(
 
 }
 
+@Composable
+private fun InputPredictionHint(prediction: String, inputStyle: TextStyle, lineLimit: Int) {
+    val colors = MiuixTheme.colorScheme
+    val label = stringResource(R.string.input_prediction_space_hint)
+    val labelStyle = MiuixTheme.textStyles.footnote2.copy(fontSize = 12.sp, lineHeight = 16.sp)
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val hintId = "spaceHint"
+    BoxWithConstraints {
+        val inset = 6.dp
+        val padding = with(density) { inset.roundToPx() * 2 }
+        val labelLayout = measurer.measure(
+            label, labelStyle, maxLines = 2, constraints = constraints.offset(horizontal = -padding),
+        )
+        // 窄屏下提示可能折成两行，固定行高会让它伸出预览区。
+        val maxLines = lineLimit - (labelLayout.lineCount - 1)
+        val style = if (labelLayout.lineCount == 1) inputStyle else inputStyle.copy(
+            lineHeightStyle = EditorialLineHeightStyle.copy(mode = LineHeightStyle.Mode.PerLine),
+        )
+        val hint = InlineTextContent(
+            placeholder = with(density) {
+                Placeholder(
+                    width = (labelLayout.size.width + padding).coerceAtMost(constraints.maxWidth).toSp(),
+                    height = maxOf(18.sp.roundToPx(), labelLayout.size.height + 2.dp.roundToPx()).toSp(),
+                    placeholderVerticalAlign = PlaceholderVerticalAlign.Center,
+                )
+            },
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(colors.onSurface.copy(alpha = 0.08f), RoundedCornerShape(5.dp))
+                    .padding(horizontal = inset),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = label,
+                    style = labelStyle,
+                    color = colors.onSurfaceVariantSummary,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        fun withHint(body: String) = buildAnnotatedString {
+            append(body)
+            append(' ')
+            appendInlineContent(hintId, label)
+        }
+        val fullText = withHint(prediction)
+        val preview = remember(fullText, measurer, style, hint.placeholder, constraints, maxLines) {
+            fun fits(text: AnnotatedString) = measurer.measure(
+                text = text,
+                style = style,
+                constraints = constraints,
+                placeholders = listOf(AnnotatedString.Range(hint.placeholder, text.length - label.length, text.length)),
+                maxLines = maxLines,
+                overflow = TextOverflow.Ellipsis,
+            ).placeholderRects.singleOrNull() != null
+
+            if (fits(fullText)) return@remember fullText
+            // 只缩短预览正文，给末尾的操作提示留出空间，并避免截断组合字符。
+            val boundaries = graphemeBoundaries(prediction)
+            fun clipped(index: Int) = withHint(prediction.take(boundaries[index]).trimEnd() + "…")
+            var low = 0
+            var high = boundaries.lastIndex
+            while (low + 1 < high) {
+                val mid = (low + high) / 2
+                if (fits(clipped(mid))) low = mid else high = mid
+            }
+            clipped(low)
+        }
+        Text(
+            text = preview,
+            modifier = Modifier.semantics { text = fullText },
+            inlineContent = mapOf(hintId to hint),
+            style = style,
+            color = colors.onSurfaceVariantSummary,
+            maxLines = maxLines,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
 /**
  * 思考强度胶囊：仅含开关两态时单击直接切换，支持多档强度时展开菜单并在胶囊上直接标明英文档位。
  */
@@ -862,9 +1083,17 @@ private fun ThinkingEffortChip(
                 modifier = Modifier.size(14.5.dp),
                 tint = contentColor,
             )
-            Spacer(modifier = Modifier.width(5.dp))
             Text(
                 text = chipLabel,
+                // 窄屏同时显示停止和发送时，档位名放不下就只保留图标和完整的读屏说明。
+                modifier = Modifier.layout { measurable, constraints ->
+                    val label = measurable.measure(constraints.copy(maxWidth = Constraints.Infinity))
+                    if (label.width <= constraints.maxWidth) {
+                        layout(label.width, label.height) { label.placeRelative(0, 0) }
+                    } else {
+                        layout(0, 0) {}
+                    }
+                }.padding(start = 5.dp),
                 style = MiuixTheme.textStyles.footnote1.copy(
                     fontSize = 12.5.sp,
                     lineHeight = 16.sp,

@@ -1,7 +1,15 @@
 package io.github.mangi.eta.ui.state
 
 import android.content.Context
+import io.github.mangi.eta.agent.model.AgentMessage
+import io.github.mangi.eta.agent.model.InputPredictionGenerator
 import io.github.mangi.eta.agent.model.provider.AgentModelClient
+import io.github.mangi.eta.agent.model.provider.AgentProviderClient
+import io.github.mangi.eta.agent.model.provider.ProviderEvent
+import io.github.mangi.eta.agent.model.provider.ProviderRequest
+import io.github.mangi.eta.agent.model.provider.ProviderResponse
+import io.github.mangi.eta.agent.model.provider.openai.OpenAiChatCompletionsProvider
+import io.github.mangi.eta.agent.runtime.AgentRunController
 import io.github.mangi.eta.agent.runtime.AgentTokenUsage
 import io.github.mangi.eta.agent.runtime.ipc.AgentEvent
 import io.github.mangi.eta.agent.runtime.ipc.AgentRuntimeWire
@@ -9,6 +17,11 @@ import io.github.mangi.eta.agent.subagent.SubagentActivitySnapshot
 import io.github.mangi.eta.agent.subagent.SubagentUsageSnapshot
 import io.github.mangi.eta.data.db.EtaDatabase
 import io.github.mangi.eta.data.db.ConversationMessageEntity
+import io.github.mangi.eta.data.model.InputPredictionSettings
+import io.github.mangi.eta.data.model.Model
+import io.github.mangi.eta.data.model.OpenAiCompatibleProviderSetting
+import io.github.mangi.eta.data.repository.ProviderRepository
+import io.github.mangi.eta.data.repository.RuntimeConfigRepository
 import io.github.mangi.eta.ui.model.AgentChatHomeUiState
 import io.github.mangi.eta.ui.model.ConversationHistoryLoadState
 import io.github.mangi.eta.ui.model.SystemNoticeCode
@@ -19,16 +32,20 @@ import io.github.mangi.eta.ui.model.ToolActivityStatusUi
 import io.github.mangi.eta.ui.model.UserMessageUi
 import io.github.mangi.eta.ui.model.AgentMessageUi
 import io.github.mangi.eta.ui.model.latestContextUsage
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -59,6 +76,98 @@ class AgentAppStateConversationLoadingTest {
         scope.cancel()
         awaitCondition { job.isCompleted }
         EtaDatabase.closeForTests()
+    }
+
+    @Test
+    fun predictionFollowsTheVisibleConversationAndStaysOutOfStorage() {
+        val first = conversation("first", count = 140)
+        seed(
+            "first" to first.copy(history = first.history.map { it.copy(content = "运行时展开内容") }),
+            "second" to conversation("second"),
+        )
+        runBlocking {
+            ProviderRepository.addProvider(
+                OpenAiCompatibleProviderSetting(
+                    id = "test", name = "Test", baseUrl = "https://example.invalid/v1", apiKey = "test",
+                    models = listOf(Model(id = "m", modelId = "test", displayName = "Test")),
+                ),
+            )
+            RuntimeConfigRepository.setSelectedModelId("m")
+        }
+        val calls = AtomicInteger()
+        val firstRequest = CompletableDeferred<List<String>>()
+        val cancelled = CountDownLatch(1)
+        val generator = InputPredictionGenerator(context.assets) {
+            object : AgentProviderClient by OpenAiChatCompletionsProvider {
+                override fun complete(
+                    request: ProviderRequest,
+                    runController: AgentRunController,
+                    onEvent: (ProviderEvent) -> Unit,
+                ): ProviderResponse {
+                    val call = calls.incrementAndGet()
+                    if (call == 1) {
+                        firstRequest.complete(request.messages.filterIsInstance<AgentMessage.User>().map { it.plainText() })
+                    }
+                    if (call == 2) {
+                        runController.register { cancelled.countDown() }
+                        check(cancelled.await(10, TimeUnit.SECONDS))
+                    }
+                    return ProviderResponse(AgentMessage.assistant("""{"suggestion":"预测$call"}"""))
+                }
+            }
+        }
+        val state = AgentAppState(context, scope, predictionGenerator = generator)
+        awaitCondition { state.modelPickerState.selectedModel != null }
+        state.registerRunForTest("background", "first")
+        state.completeRunForTest("background", "后台回复", live = true)
+        awaitCondition { !state.homeState.isStreaming }
+
+        state.composerCallbacks.onPredictionTargetChanged("first")
+        state.registerRunForTest("stopped", "first")
+        state.runStoreForTest().requestStop("stopped", byUser = true)
+        state.completeRunForTest("stopped", "停止后的回复", live = true)
+        awaitCondition { !state.homeState.isStreaming }
+        assertEquals(0, calls.get())
+
+        state.registerRunForTest("a", "first")
+        state.completeRunForTest("a", "第一条回复", live = true)
+        state.completeRunForTest("a", "重复的结果", live = true)
+        awaitCondition { state.homeState.inputPrediction == "预测1" }
+        assertTrue(state.homeState.hasEarlierMessages)
+        assertEquals(first.history.map { it.content }, runBlocking { firstRequest.await() }.dropLast(1))
+        assertEquals("", state.homeState.input)
+        assertEquals("第一条回复", state.homeState.history.last().content)
+        assertNull(runBlocking { AgentConversationStore.loadConversation(context, "first") }?.inputPrediction)
+
+        state.selectConversation("second")
+        awaitLoaded(state, "second")
+        assertNull(state.homeState.inputPrediction)
+        state.composerCallbacks.onPredictionTargetChanged("second")
+        state.registerRunForTest("b", "second")
+        state.completeRunForTest("b", "第二条回复", live = true)
+        awaitCondition { calls.get() == 2 }
+        state.selectConversation("first")
+        awaitLoaded(state, "first")
+        awaitCondition { cancelled.count == 0L }
+        assertEquals("预测1", state.homeState.inputPrediction)
+        state.selectConversation("second")
+        awaitLoaded(state, "second")
+        assertNull(state.homeState.inputPrediction)
+        state.composerCallbacks.onPredictionTargetChanged("second")
+        state.registerRunForTest("c", "second")
+        state.completeRunForTest("c", "新回复", live = true)
+        awaitCondition { state.homeState.inputPrediction == "预测3" }
+        val original = runBlocking { RuntimeConfigRepository.inputPredictionSettingsFlow().first() }
+        try {
+            runBlocking { RuntimeConfigRepository.setInputPredictionSettings(InputPredictionSettings(enabled = false)) }
+            awaitCondition { state.homeState.inputPrediction == null }
+        } finally {
+            runBlocking { RuntimeConfigRepository.setInputPredictionSettings(original) }
+        }
+        state.selectConversation("first")
+        awaitLoaded(state, "first")
+        assertNull(state.homeState.inputPrediction)
+        assertEquals(3, calls.get())
     }
 
     @Test
@@ -695,14 +804,14 @@ class AgentAppStateConversationLoadingTest {
             Boolean::class.javaPrimitiveType).apply { isAccessible = true }.invoke(this, runId, true)
     }
 
-    private fun AgentAppState.completeRunForTest(runId: String, content: String) {
+    private fun AgentAppState.completeRunForTest(runId: String, content: String, live: Boolean = false) {
         val result = AgentRuntimeWire.RunResult(
             runId, true, content,
             transcript = listOf(AgentModelClient.ConversationMessage(role = "assistant", content = content)),
         )
         AgentAppState::class.java.getDeclaredMethod("applyRunResult", String::class.java,
             AgentRuntimeWire.RunResult::class.java, Boolean::class.javaPrimitiveType)
-            .apply { isAccessible = true }.invoke(this, runId, result, false)
+            .apply { isAccessible = true }.invoke(this, runId, result, live)
     }
 
     private fun conversation(id: String, count: Int = 3): AgentChatHomeUiState {

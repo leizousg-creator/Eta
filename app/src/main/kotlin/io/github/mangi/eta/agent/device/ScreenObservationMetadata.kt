@@ -65,7 +65,7 @@ internal object ScreenObservationMetadata {
             .put("active", window?.active ?: JSONObject.NULL)
     }
 
-    fun uiTreeNote(status: String, screenshotAttached: Boolean): String {
+    fun uiTreeNote(status: String, screenshotAttached: Boolean, supportsImageInput: Boolean = true): String {
         val description = when (status) {
             "not_requested" -> "本次未请求节点树"
             "available" -> "节点树可用"
@@ -77,7 +77,7 @@ internal object ScreenObservationMetadata {
             "query_failed" -> "节点查询失败"
             else -> "无障碍服务不可用，当前没有节点读取通道"
         }
-        if (status == "not_requested" || status == "available") return description
+        if (status == "not_requested" || status == "available" || !supportsImageInput) return description
         return description + if (screenshotAttached) {
             "；可结合本次截图观察界面"
         } else {
