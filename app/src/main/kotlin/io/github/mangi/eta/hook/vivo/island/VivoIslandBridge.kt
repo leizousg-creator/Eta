@@ -160,6 +160,43 @@ internal object VivoIslandBridge {
                 }
             }.onFailure { logger.warn("island 取 Application 失败: ${it.javaClass.simpleName}") }
 
+            // `IslandGestureManager.notifyIslandData2Gesture(List, int)` 在通知栏展开时向 Launcher
+            // 同步 Eta 岛手势数据；当 IslandServiceListener 尚未绑定时，系统原实现会抛 NPE，
+            // 导致 Launcher 侧 IslandGestureManager 的 mCurData 滞留旧值，随后吃掉状态栏下拉手势。
+            // 仅对包含 Eta 岛 id 的通知跳过这次手势同步，保留岛本体显示与系统其他岛行为。
+            val gestureManager = HookSupport.findClassOrNull(
+                classLoader,
+                "${PREFIX}utils.IslandGestureManager",
+            )
+            val notifyGesture = gestureManager?.let {
+                HookSupport.findMethod(it, "notifyIslandData2Gesture", List::class.java, Integer.TYPE)
+            }
+            if (notifyGesture != null) {
+                intercept(
+                    id = "vivo.island.gesture",
+                    executable = notifyGesture,
+                    description = "IslandGestureManager.notifyIslandData2Gesture 跳过 Eta 无监听同步",
+                ) { chain ->
+                    val beans = chain.getArg(0) as? List<*>
+                    val hasEta = beans?.any { bean ->
+                        runCatching {
+                            bean?.javaClass?.getMethod("getId")?.invoke(bean) == ISLAND_ID
+                        }.getOrDefault(false)
+                    } == true
+                    if (!hasEta) {
+                        chain.proceed()
+                    } else {
+                        null
+                    }
+                }
+            } else {
+                missing(
+                    "vivo.island.gesture",
+                    "$PREFIX utils.IslandGestureManager#notifyIslandData2Gesture",
+                    "未找到岛手势同步入口，下拉手势问题可能复现",
+                )
+            }
+
             val onCreate = HookSupport.findMethod(serviceClass, "onCreate")
             if (onCreate == null) {
                 missing("vivo.island.onCreate", "$ISLAND_SERVICE#onCreate", "未找到 onCreate，跳过桥接")
@@ -368,10 +405,6 @@ internal object VivoIslandBridge {
         )
         field("buildForceShow", java.lang.Boolean.TYPE, true)
         field("buildSupportNewNode", java.lang.Boolean.TYPE, true)
-        // 通知栏展开时允许岛接收方继续处理本条目，避免 AtomIslandsDataController
-        // 在 "notification center expand, skip = eta_agent_task" 分支跳过更新，
-        // 导致 SmartIsland 手势状态与通知栏展开状态失步、吞掉下拉手势。
-        field("buildSupportShowInNotificationCenter", java.lang.Boolean.TYPE, true)
         // 1 = 允许点击。不设这一项时岛条不响应点击（实测：点了没有任何反应），
         // 即使 buildClickIslandResp 已经给了 PendingIntent 也不会被触发。
         field("buildIslandClick", Integer.TYPE, 1)
