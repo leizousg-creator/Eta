@@ -368,6 +368,10 @@ internal object VivoIslandBridge {
         )
         field("buildForceShow", java.lang.Boolean.TYPE, true)
         field("buildSupportNewNode", java.lang.Boolean.TYPE, true)
+        // 通知栏展开时允许岛接收方继续处理本条目，避免 AtomIslandsDataController
+        // 在 "notification center expand, skip = eta_agent_task" 分支跳过更新，
+        // 导致 SmartIsland 手势状态与通知栏展开状态失步、吞掉下拉手势。
+        field("buildSupportShowInNotificationCenter", java.lang.Boolean.TYPE, true)
         // 1 = 允许点击。不设这一项时岛条不响应点击（实测：点了没有任何反应），
         // 即使 buildClickIslandResp 已经给了 PendingIntent 也不会被触发。
         field("buildIslandClick", Integer.TYPE, 1)

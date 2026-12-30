@@ -22,10 +22,10 @@ internal object VivoIslandPublisher {
     /**
      * 只发给小 V。
      *
-     * 岛进程直投 bean 的 `VivoIslandBridge` 已停用：它绕过通知的
-     * StatusBarNotification 直接向 AtomIslandsDataReceiver 投递 eta_agent_task，
-     * SmartIsland 手势状态持有该无 SBN 的 bean 后会把状态栏下拉吞掉。
-     * 借小 V 系统应用身份发的完整 superx 通知走 [VivoIslandNotifyBridge]。
+     * 岛进程那条桥接（VivoIslandBridge）已经停用：它能把 bean 塞进
+     * `mAtomIslandReceivers`，但渲染时 `businessLoader` 为 null 会直接崩掉岛进程
+     * （`AtomIslandLoader.generateLeftIslandView ... on a null object reference`），
+     * 顺带把系统侧的岛状态搞乱。
      */
     private val TARGET_PACKAGES = listOf("com.vivo.ai.copilot")
     private const val ACTION_SHOW = "io.github.mangi.eta.island.SHOW"
