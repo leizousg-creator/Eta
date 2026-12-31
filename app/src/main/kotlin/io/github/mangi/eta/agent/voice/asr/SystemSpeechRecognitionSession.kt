@@ -33,7 +33,22 @@ internal suspend fun recognizeSystemSpeech(
     onLevel: (Float) -> Unit,
     onPreview: (String) -> Unit,
     onRecognizing: () -> Unit,
-): String = withTimeout(90_000L) {
+): String {
+    if (OfflineVoskRecognizer.isBundled(context)) {
+        return withTimeout(90_000L) {
+            OfflineVoskRecognizer.recognize(
+                context = context,
+                endpointSilenceMs = endpointSilenceMs,
+                onControl = onControl,
+                shouldStop = shouldStop,
+                onReady = onReady,
+                onLevel = onLevel,
+                onPreview = onPreview,
+                onRecognizing = onRecognizing,
+            )
+        }
+    }
+    return withTimeout(90_000L) {
     withContext(Dispatchers.Main.immediate) {
         val recognizer = SystemSpeechRecognizer.create(context) ?: throw SpeechFailure(
             SpeechErrorCode.CONFIGURATION,
@@ -55,6 +70,7 @@ internal suspend fun recognizeSystemSpeech(
             }
         }
         runSystemAsrSession(recognizer, intent, onControl, shouldStop, onReady, onLevel, onPreview, onRecognizing)
+    }
     }
 }
 

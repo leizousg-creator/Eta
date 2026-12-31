@@ -1,6 +1,7 @@
 package io.github.mangi.eta.agent.voice.asr
 
 import android.content.ComponentName
+import io.github.mangi.eta.R
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
@@ -20,6 +21,13 @@ internal object SystemSpeechRecognizer {
     /** 供原生语音设置页展示：当前手机是否检测到可用的系统语音识别服务。 */
     fun inspectAvailability(context: Context): SystemAsrAvailability {
         val appContext = context.applicationContext
+        if (OfflineVoskRecognizer.isBundled(appContext)) {
+            return SystemAsrAvailability(
+                available = true,
+                onDeviceOnly = true,
+                serviceLabel = appContext.getString(R.string.speech_system_asr_offline_engine),
+            )
+        }
         if (SpeechRecognizer.isOnDeviceRecognitionAvailable(appContext)) {
             return SystemAsrAvailability(available = true, onDeviceOnly = true, serviceLabel = null)
         }

@@ -127,6 +127,8 @@ android {
 
     androidResources {
         localeFilters += listOf("en", "b+zh+Hans", "b+zh+Hant")
+        // 离线语音模型以 zip 原样打包，避免二次压缩拖慢打包和首次解压。
+        noCompress += listOf("zip", "001", "002", "003", "004", "005", "006")
     }
 
     packaging {
@@ -253,6 +255,9 @@ dependencies {
 
     // Coroutines：显式引入，避免依赖传递版本不确定
     implementation(libs.kotlinx.coroutines.android)
+
+    // 离线中文语音识别：Vosk + JNA（本地 jar 与 arm64-v8a 原生库随仓库提供，不依赖外网仓库）
+    implementation(files("libs/vosk-android.jar", "libs/jna-5.13.0.jar"))
 
     testImplementation(libs.junit)
     testImplementation(libs.json)

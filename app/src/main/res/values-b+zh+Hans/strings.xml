@@ -1807,11 +1807,11 @@
   <string name="speech_system_asr_open_settings_summary">切换默认语音输入或识别引擎</string>
   <string name="speech_system_tts_open_settings">打开系统文字转语音设置</string>
   <string name="speech_system_tts_open_settings_summary">切换系统内置、Google TTS、MultiTTS 等引擎</string>
-  <string name="speech_system_asr_connection_note">手机原生语音识别不需要 API Key；请确认已授予麦克风权限并启用系统识别服务。</string>
+  <string name="speech_system_asr_connection_note">手机原生语音识别使用内置离线中文模型（Vosk），在本机完成识别，不上传录音、不需要 API Key 或网络连接，也无需配置系统语音服务。</string>
   <string name="speech_system_tts_connection_note">手机原生语音播报不需要 API Key，直接调用当前默认文字转语音引擎朗读。</string>
   <string name="speech_system_tts_delivery_note">语速与音调仅作用于系统文字转语音引擎。</string>
   <string name="voice_i18n_system_asr_unavailable">未找到可用的系统语音识别引擎，请检查系统语音输入设置。</string>
-  <string name="voice_i18n_progress_starting_native">正在启动系统语音识别</string>
+  <string name="voice_i18n_progress_starting_native">正在准备离线语音识别</string>
   <string name="voice_i18n_system_asr_audio_error">系统录音异常，请检查麦克风是否被占用</string>
   <string name="voice_i18n_system_asr_permission">缺少麦克风权限，无法启动系统语音识别</string>
   <string name="voice_i18n_system_asr_network">系统语音服务网络连接失败，请稍后重试</string>
@@ -1954,4 +1954,8 @@
   <string name="flat_settings_search_hint">搜索设置项</string>
   <string name="round_budget_hard_stop_toggle">启用轮次硬上限（默认关闭，仅软提醒）</string>
   <string name="round_budget_hard_stop_toggle_summary">开启后达到单轮上限会自动暂停并请你确认下一步；关闭时只提醒、不暂停</string>
+  <string name="speech_system_asr_offline_engine">离线中文识别（Vosk 本地模型）</string>
+  <string name="voice_i18n_offline_model_missing">离线语音模型文件不完整，请重新安装应用</string>
+  <string name="voice_i18n_offline_model_load_failed">离线语音模型加载失败，请重试</string>
+  <string name="voice_i18n_offline_recognize_failed">离线语音识别失败，请重试</string>
 </resources>

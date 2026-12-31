@@ -17,6 +17,7 @@ import android.provider.Settings
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import io.github.mangi.eta.R
+import io.github.mangi.eta.agent.voice.asr.OfflineVoskRecognizer
 import io.github.mangi.eta.agent.voice.asr.SystemSpeechRecognizer
 import io.github.mangi.eta.agent.voice.tts.openSystemTtsSettings
 import io.github.mangi.eta.data.model.AsrProvider
@@ -68,8 +69,10 @@ internal fun SpeechConnectionSection(store: SpeechSettingsStore, synthesis: Bool
 @Composable
 private fun SystemAsrConnectionSection() {
     val context = LocalContext.current
-    val availability = remember(context.applicationContext) {
-        SystemSpeechRecognizer.inspectAvailability(context)
+    val appContext = context.applicationContext
+    val offlineBundled = remember(appContext) { OfflineVoskRecognizer.isBundled(appContext) }
+    val availability = remember(appContext) {
+        SystemSpeechRecognizer.inspectAvailability(appContext)
     }
     val statusSummary = when {
         availability.available && !availability.serviceLabel.isNullOrBlank() ->
@@ -84,27 +87,29 @@ private fun SystemAsrConnectionSection() {
                 title = stringResource(R.string.speech_system_asr_status_title),
                 summary = statusSummary,
             )
-            top.yukonga.miuix.kmp.preference.ArrowPreference(
-                title = stringResource(R.string.speech_system_asr_open_settings),
-                summary = stringResource(R.string.speech_system_asr_open_settings_summary),
-                onClick = {
-                    val candidates = listOf(
-                        Intent(Settings.ACTION_INPUT_METHOD_SETTINGS),
-                        Intent(Settings.ACTION_SETTINGS),
-                    )
-                    for (intent in candidates) {
-                        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        try {
-                            context.startActivity(intent)
-                            break
-                        } catch (_: ActivityNotFoundException) {
-                            continue
-                        } catch (_: SecurityException) {
-                            continue
+            if (!offlineBundled) {
+                top.yukonga.miuix.kmp.preference.ArrowPreference(
+                    title = stringResource(R.string.speech_system_asr_open_settings),
+                    summary = stringResource(R.string.speech_system_asr_open_settings_summary),
+                    onClick = {
+                        val candidates = listOf(
+                            Intent(Settings.ACTION_INPUT_METHOD_SETTINGS),
+                            Intent(Settings.ACTION_SETTINGS),
+                        )
+                        for (intent in candidates) {
+                            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            try {
+                                context.startActivity(intent)
+                                break
+                            } catch (_: ActivityNotFoundException) {
+                                continue
+                            } catch (_: SecurityException) {
+                                continue
+                            }
                         }
-                    }
-                },
-            )
+                    },
+                )
+            }
         }
         SpeechNote(stringResource(R.string.speech_system_asr_connection_note))
     }

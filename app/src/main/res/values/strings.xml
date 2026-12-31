@@ -1831,11 +1831,11 @@
   <string name="speech_system_asr_open_settings_summary">Switch the default voice input or recognition engine</string>
   <string name="speech_system_tts_open_settings">Open system text-to-speech settings</string>
   <string name="speech_system_tts_open_settings_summary">Switch between built-in, Google TTS, MultiTTS and other engines</string>
-  <string name="speech_system_asr_connection_note">Phone voice recognition needs no API key. Make sure microphone permission is granted and a system recognition service is enabled.</string>
+  <string name="speech_system_asr_connection_note">手机原生语音识别使用内置离线中文模型（Vosk），在本机完成识别，不上传录音、不需要 API Key 或网络连接，也无需配置系统语音服务。</string>
   <string name="speech_system_tts_connection_note">Phone voice output needs no API key; it reads through the current default text-to-speech engine.</string>
   <string name="speech_system_tts_delivery_note">Speech rate and pitch apply to the system text-to-speech engine only.</string>
   <string name="voice_i18n_system_asr_unavailable">No usable system speech recognition engine found. Check the system voice input settings.</string>
-  <string name="voice_i18n_progress_starting_native">Starting system speech recognition…</string>
+  <string name="voice_i18n_progress_starting_native">正在准备离线语音识别</string>
   <string name="voice_i18n_system_asr_audio_error">System audio error. Check whether the microphone is occupied.</string>
   <string name="voice_i18n_system_asr_permission">Microphone permission is missing; cannot start system speech recognition.</string>
   <string name="voice_i18n_system_asr_network">The system speech service network connection failed. Try again later.</string>
@@ -1978,4 +1978,8 @@
   <string name="flat_settings_search_hint">Search settings</string>
   <string name="round_budget_hard_stop_toggle">Enable hard round cap (off by default)</string>
   <string name="round_budget_hard_stop_toggle_summary">When enabled, reaching the round limit pauses and asks for next step; when off, only reminds without pausing.</string>
+  <string name="speech_system_asr_offline_engine">离线中文识别（Vosk 本地模型）</string>
+  <string name="voice_i18n_offline_model_missing">Offline speech model is incomplete. Reinstall the app.</string>
+  <string name="voice_i18n_offline_model_load_failed">Failed to load the offline speech model. Try again.</string>
+  <string name="voice_i18n_offline_recognize_failed">Offline speech recognition failed. Try again.</string>
 </resources>

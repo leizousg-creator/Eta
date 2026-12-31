@@ -1807,11 +1807,11 @@
   <string name="speech_system_asr_open_settings_summary">切換預設語音輸入或辨識引擎</string>
   <string name="speech_system_tts_open_settings">開啟系統文字轉語音設定</string>
   <string name="speech_system_tts_open_settings_summary">切換系統內建、Google TTS、MultiTTS 等引擎</string>
-  <string name="speech_system_asr_connection_note">手機原生語音辨識不需要 API Key；請確認已授予麥克風權限並啟用系統辨識服務。</string>
+  <string name="speech_system_asr_connection_note">手機原生語音辨識使用內建離線中文模型（Vosk），在本機完成辨識，不上傳錄音、不需要 API Key 或網路連線，也無需設定系統語音服務。</string>
   <string name="speech_system_tts_connection_note">手機原生語音播報不需要 API Key，直接呼叫目前預設文字轉語音引擎朗讀。</string>
   <string name="speech_system_tts_delivery_note">語速與音調僅作用於系統文字轉語音引擎。</string>
   <string name="voice_i18n_system_asr_unavailable">未找到可用的系統語音辨識引擎，請檢查系統語音輸入設定。</string>
-  <string name="voice_i18n_progress_starting_native">正在啟動系統語音辨識</string>
+  <string name="voice_i18n_progress_starting_native">正在準備離線語音辨識</string>
   <string name="voice_i18n_system_asr_audio_error">系統錄音異常，請檢查麥克風是否被佔用</string>
   <string name="voice_i18n_system_asr_permission">缺少麥克風權限，無法啟動系統語音辨識</string>
   <string name="voice_i18n_system_asr_network">系統語音服務網路連線失敗，請稍後重試</string>
@@ -1954,4 +1954,8 @@
   <string name="flat_settings_search_hint">搜尋設定項</string>
   <string name="round_budget_hard_stop_toggle">啟用輪次硬上限（預設關閉，僅軟提醒）</string>
   <string name="round_budget_hard_stop_toggle_summary">開啟後達到單輪上限會自動暫停並請你確認下一步；關閉時只提醒、不暫停</string>
+  <string name="speech_system_asr_offline_engine">離線中文辨識（Vosk 本地模型）</string>
+  <string name="voice_i18n_offline_model_missing">離線語音模型檔案不完整，請重新安裝應用</string>
+  <string name="voice_i18n_offline_model_load_failed">離線語音模型載入失敗，請重試</string>
+  <string name="voice_i18n_offline_recognize_failed">離線語音辨識失敗，請重試</string>
 </resources>

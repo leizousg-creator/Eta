@@ -5,6 +5,7 @@ import io.github.mangi.eta.agent.device.RootAccess
 import io.github.mangi.eta.agent.mind.MindPulseCoordinator
 import io.github.mangi.eta.agent.skill.SkillRuntime
 import io.github.mangi.eta.agent.terminal.TerminalRuntime
+import io.github.mangi.eta.agent.voice.asr.OfflineVoskRecognizer
 import io.github.mangi.eta.agent.voice.asr.SpeechOssUpload
 import io.github.mangi.eta.core.AndroidAgentLogger
 import io.github.mangi.eta.core.safeLogType
@@ -14,7 +15,9 @@ import io.github.mangi.eta.data.repository.AppearanceSettingsRepository
 import io.github.mangi.eta.data.repository.LinuxEnvironmentSettingsRepository
 import io.github.mangi.eta.data.repository.McpServerRepository
 import io.github.mangi.eta.data.repository.ProviderRepository
+import io.github.mangi.eta.data.model.AsrProvider
 import io.github.mangi.eta.data.repository.ScheduledTaskRepository
+import io.github.mangi.eta.data.repository.SpeechSettingsRepository
 import io.github.mangi.eta.ui.app.PredictiveBackController
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -98,6 +101,19 @@ internal class AppContainer(
                 if (throwable is CancellationException) throw throwable
                 AndroidAgentLogger.warn(
                     "Agent mind pulse warmup failed: type=${throwable.safeLogType()}",
+                )
+            }
+        }
+        applicationScope.launch {
+            runCatching {
+                // 手机原生语音识别已切换为内置离线模型：启动时预热，首次长按即可立即识别。
+                if (SpeechSettingsRepository.settings().asr == AsrProvider.PHONE_NATIVE) {
+                    OfflineVoskRecognizer.prewarm(appContext)
+                }
+            }.onFailure { throwable ->
+                if (throwable is CancellationException) throw throwable
+                AndroidAgentLogger.warn(
+                    "Offline speech model warmup failed: type=${throwable.safeLogType()}",
                 )
             }
         }

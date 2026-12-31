@@ -77,3 +77,12 @@
 -keep class io.github.mangi.eta.agent.context.DmpSqliteQueryMain {
     public static void main(java.lang.String[]);
 }
+
+
+# 离线语音识别：Vosk 通过 JNA 反射绑定 libvosk.so，需保留类名与原生绑定方法。
+-keep class org.vosk.** { *; }
+-keep class com.sun.jna.** { *; }
+-keep class * extends com.sun.jna.** { *; }
+-dontwarn java.awt.**
+-dontwarn javax.swing.**
+-dontwarn com.sun.jna.**
