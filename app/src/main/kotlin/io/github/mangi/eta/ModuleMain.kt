@@ -122,15 +122,8 @@ class ModuleMain : XposedModule() {
             // 会被 NMS 白名单剥掉，岛进程里投递 bean 又拿不到 IslandServiceListener。
             ModuleConfig.VIVO_COPILOT_PACKAGE -> {
                 if (isCurrentPackageProcess(ModuleConfig.VIVO_COPILOT_PACKAGE)) {
-                    recordInstallation(
-                        HookInstallation.combine(
-                            group = "VivoCopilot",
-                            installations = listOf(
-                                VivoIslandNotifyBridge.install(this, logger, param.classLoader),
-                                VivoNativeAsrBridge.install(this, logger, param.classLoader),
-                            )
-                        )
-                    )
+                    recordInstallation(VivoIslandNotifyBridge.install(this, logger, param.classLoader))
+                    recordInstallation(VivoNativeAsrBridge.install(this, logger, param.classLoader))
                 }
             }
         }

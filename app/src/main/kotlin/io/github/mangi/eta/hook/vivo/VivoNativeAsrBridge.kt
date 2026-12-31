@@ -67,6 +67,7 @@ internal object VivoNativeAsrBridge {
             }
             if (serviceClass == null || onStart == null || onStop == null || onCancel == null) {
                 missing("vivo.asr.native", "接管蓝心小 V 空壳 RecognitionService", "未找到 CopilotRecognitionService")
+                android.util.Log.w("EtaDiag", "vivo native ASR bridge MISSING")
                 return@install
             }
             intercept(
@@ -91,6 +92,7 @@ internal object VivoNativeAsrBridge {
                 priority = XposedInterface.PRIORITY_HIGHEST,
             ) { cancel(); null }
             logger.warn("vivo 原生 ASR 桥已接管 CopilotRecognitionService")
+            android.util.Log.w("EtaDiag", "vivo native ASR bridge installed")
         }
     }
 
