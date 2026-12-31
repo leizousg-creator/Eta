@@ -88,14 +88,24 @@ internal class SpeechInputController(
     fun start(settings: SpeechSettings? = null, credentials: SpeechCredentials? = null, holdToTalk: Boolean = false) {
         cancel()
         val session = generation
+        val nativeAsr = settings?.asr == AsrProvider.PHONE_NATIVE
         mutableState.value = SpeechInputState(
             phase = EtaSpeechPhase.STARTING,
-            progress = AppStrings.get(R.string.voice_i18n_progress_connecting, "正在连接"),
+            progress = if (nativeAsr) {
+                AppStrings.get(R.string.voice_i18n_progress_listening_tap_done, "正在聆听，点击完成结束")
+            } else {
+                AppStrings.get(R.string.voice_i18n_progress_connecting, "正在连接")
+            },
             holdToTalk = holdToTalk,
         )
         job = scope.launch(Dispatchers.Main.immediate) {
             try {
                 val rawConfig = settings ?: loadSettings()
+                if (rawConfig.asr == AsrProvider.PHONE_NATIVE && mutableState.value.phase == EtaSpeechPhase.STARTING) {
+                    mutableState.value = mutableState.value.copy(
+                        progress = AppStrings.get(R.string.voice_i18n_progress_listening_tap_done, "正在聆听，点击完成结束"),
+                    )
+                }
                 if (!rawConfig.recognitionEnabled) return@launch
                 lease = SpeechAudioLease(context) { cancel() }.also { it.acquire(playback = false) }
                 val rawSecrets = credentials ?: loadCredentials()
@@ -122,6 +132,7 @@ internal class SpeechInputController(
                                     control.cancel()
                                 }
                             },
+                            { finishRequested },
                             {
                                 update {
                                     it.copy(
@@ -301,7 +312,16 @@ internal class SpeechInputController(
     fun finish() {
         if (!mutableState.value.active || finishRequested) return
         finishRequested = true
-        if (mutableState.value.phase == EtaSpeechPhase.STARTING) { cancel(); return }
+        if (mutableState.value.phase == EtaSpeechPhase.STARTING) {
+            // 原生 ASR 启动可能仍在与系统服务握手；等 onReadyForSpeech 后由循环提交 stopListening，
+            // 直接 cancel 会把「按住说话松手发送」变成无结果的空会话。
+            if (systemControl != null) {
+                AndroidAgentLogger.warn("Eta speech finish while native ASR starting: defer stop until ready")
+                return
+            }
+            cancel()
+            return
+        }
         systemControl?.stopListening() ?: recorder?.finish()
         val progressText = if (mutableState.value.holdToTalk) {
             AppStrings.get(R.string.voice_i18n_progress_recognizing_and_sending, "正在识别并发送")

@@ -74,7 +74,13 @@ internal object SystemSpeechRecognizer {
         services: List<ResolveInfo>,
         ownPackage: String,
         configured: ComponentName?,
-    ): ComponentName? = services
+    ): ComponentName? = resolveExternalServiceOrder(services, ownPackage, configured).firstOrNull()
+
+    internal fun resolveExternalServiceOrder(
+        services: List<ResolveInfo>,
+        ownPackage: String,
+        configured: ComponentName?,
+    ): List<ComponentName> = services
             .asSequence()
             .mapNotNull { it.serviceInfo }
             .filter {
@@ -94,7 +100,7 @@ internal object SystemSpeechRecognizer {
                 },
             )
             .map { ComponentName(it.packageName, it.name) }
-            .firstOrNull()
+            .toList()
 
     private const val VOICE_RECOGNITION_SERVICE = "voice_recognition_service"
 
