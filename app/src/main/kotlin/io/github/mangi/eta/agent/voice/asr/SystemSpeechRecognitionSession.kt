@@ -81,6 +81,9 @@ internal suspend fun recognizeSystemSpeech(
                 putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, silence)
             }
         }
+        if (candidates.size > 1) {
+            AndroidAgentLogger.warn("Eta system ASR candidates: ${candidates.joinToString { it.label }}")
+        }
         val attempts = mutableListOf<SystemAsrAttempt>()
         for (candidate in candidates) {
             val recognizer = runCatching { candidate.create() }.getOrNull()
@@ -107,6 +110,10 @@ internal suspend fun recognizeSystemSpeech(
                 }
             }
         }
+        AndroidAgentLogger.warn(
+            "Eta system ASR all candidates failed: " +
+                attempts.joinToString { it.label + "=" + it.failure.code },
+        )
         throw attempts.lastOrNull()?.failure ?: SpeechFailure(
             SpeechErrorCode.SERVER,
             AppStrings.get(R.string.voice_i18n_system_asr_failed_code, "系统语音识别失败（错误码 %1\$d）").format(SpeechRecognizer.ERROR_CLIENT),
