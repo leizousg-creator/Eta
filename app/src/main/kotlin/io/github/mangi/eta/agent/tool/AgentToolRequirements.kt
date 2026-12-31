@@ -49,6 +49,7 @@ internal object AgentToolRequirements {
             "generate_image",
             "prompt_kit",
             "ask_user_question",
+            "plugin_list", "plugin_validate", "plugin_stage_install",
         )
         register(
             RootRequirement.PARTIAL,
@@ -137,7 +138,9 @@ internal object AgentToolRequirements {
 
     val toolNames: Set<String> get() = definitions.keys
 
-    fun find(name: String): LocalToolRequirement? = definitions[PersonalSearchTools.canonical(name)]
+    fun find(name: String): LocalToolRequirement? =
+        definitions[PersonalSearchTools.canonical(name)]
+            ?: if (name.startsWith("plugin_")) LocalToolRequirement(RootRequirement.NONE) else null
 
     fun rootRequirement(name: String): RootRequirement =
         requireNotNull(find(name)) { "Missing tool requirements: $name" }.rootRequirement

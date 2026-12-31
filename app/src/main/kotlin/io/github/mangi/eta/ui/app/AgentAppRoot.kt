@@ -79,6 +79,10 @@ import io.github.mangi.eta.data.repository.RuntimeConfigRepository
 import io.github.mangi.eta.ui.screens.settings.AppearanceSettingsScreen
 import io.github.mangi.eta.ui.IncomingShareRequest
 import io.github.mangi.eta.ui.screens.settings.SettingsScreen
+import io.github.mangi.eta.ui.screens.plugins.AgentPluginsScreen
+import io.github.mangi.eta.ui.screens.plugins.PluginDetailScreen
+import io.github.mangi.eta.ui.screens.plugins.PluginPanelScreen
+import io.github.mangi.eta.ui.screens.browser.AgentBrowserActivity
 import io.github.mangi.eta.ui.components.ChatImagePreviewHost
 import io.github.mangi.eta.ui.components.DialogActions
 import io.github.mangi.eta.ui.components.LocalChatImagePreviewer
@@ -110,7 +114,6 @@ import io.github.mangi.eta.ui.screens.providers.ModelProviderDetailScreen
 import io.github.mangi.eta.ui.screens.providers.ModelProviderListScreen
 import io.github.mangi.eta.ui.screens.providers.ProviderModelEditScreen
 import io.github.mangi.eta.ui.screens.backup.DataBackupScreen
-import io.github.mangi.eta.ui.screens.browser.AgentBrowserActivity
 import io.github.mangi.eta.agent.browser.BrowserSessionRegistry
 import io.github.mangi.eta.ui.screens.characters.CharacterDetailScreen
 import io.github.mangi.eta.ui.screens.characters.CharacterEditorScreen
@@ -293,6 +296,7 @@ fun AgentAppRoot(
     val appViewModel = viewModel<AgentAppViewModel>(factory = AgentAppViewModel.Factory)
     val agentState = appViewModel.state
     val skills = appViewModel.skills
+    val plugins = appViewModel.plugins
     val memory = appViewModel.memory
     val permissionHealth = appViewModel.permissionHealth
     val configuration = LocalConfiguration.current
@@ -758,6 +762,80 @@ fun AgentAppRoot(
                         is AgentSkillsAction.ReinstallBuiltin -> skills.reinstallBuiltin(action.skillId)
                     }
                 },
+            )
+        }
+        secondaryEntry<AppRoute.Plugins>(swipeDismiss, showTopBarBackButton) {
+            LaunchedEffect(Unit) { plugins.refresh() }
+            AgentPluginsScreen(
+                state = plugins.uiState,
+                onBack = onPop,
+                onSearchQueryChange = plugins::updateSearchQuery,
+                onInstallBuiltinConnector = plugins::installBuiltinConnector,
+                onCreateCustomConnector = { name, loginUrl, desc, desktopMode, onCreated ->
+                    plugins.createCustomWebConnector(name, loginUrl, desc, desktopMode) { createdId -> onCreated(createdId) }
+                },
+                onImportArchive = plugins::importArchive,
+                onConfirmPending = plugins::confirmPendingInstall,
+                onDismissPending = plugins::dismissPendingInstall,
+                onTogglePlugin = plugins::togglePlugin,
+                onOpenDetail = { pluginId -> onPush(AppRoute.PluginDetail(pluginId)) },
+                onAskAiBuildPlugin = {
+                    createConversation()
+                    agentState.prefillDraft("请使用 plugin-builder 技能帮我制作一个 Eta 插件：")
+                },
+                onDismissNotice = plugins::dismissNotice,
+            )
+        }
+        secondaryEntry<AppRoute.PluginDetail>(swipeDismiss, showTopBarBackButton) { route ->
+            val record = plugins.uiState.plugins.firstOrNull { it.manifest.id == route.pluginId }
+            PluginDetailScreen(
+                record = record,
+                storageBytes = plugins.storageSizeBytes(route.pluginId),
+                authConnected = plugins.uiState.authConnectedMap[route.pluginId] == true,
+                hasSavedTokenField = { key -> plugins.hasSavedTokenField(route.pluginId, key) },
+                notice = plugins.uiState.notice,
+                onDismissNotice = plugins::dismissNotice,
+                onBack = onPop,
+                onToggleEnabled = { enabled -> plugins.togglePlugin(route.pluginId, enabled) },
+                onToggleSurface = { surface, enabled -> plugins.toggleSurface(route.pluginId, surface, enabled) },
+                onOpenPanel = { panelId -> onPush(AppRoute.PluginPanel(route.pluginId, panelId)) },
+                onOpenWebLogin = { loginUrl, desktopMode ->
+                    if (loginUrl.isNotBlank()) {
+                        context.startActivity(
+                            AgentBrowserActivity.createLoginIntent(
+                                context = context,
+                                sessionKey = "connector_login:${route.pluginId}",
+                                initialUrl = loginUrl,
+                                desktopMode = desktopMode,
+                            ),
+                        )
+                    }
+                },
+                onSaveTokenFields = { values -> plugins.saveTokenAuth(route.pluginId, values) },
+                onDisconnectAuth = { plugins.disconnectAuth(route.pluginId) },
+                onAskAiFixPlugin = { broken ->
+                    val dir = plugins.pluginDir(broken.manifest.id).absolutePath
+                    createConversation()
+                    agentState.prefillDraft(
+                        "请使用 plugin-builder 技能帮我检查并修复插件「${broken.manifest.name}」（目录：$dir），最近报错：${broken.lastError.orEmpty()}",
+                    )
+                },
+                onUninstall = {
+                    plugins.uninstallPlugin(route.pluginId)
+                    onPop()
+                },
+            )
+        }
+        secondaryEntry<AppRoute.PluginPanel>(swipeDismiss, showTopBarBackButton) { route ->
+            LaunchedEffect(route.pluginId, route.panelId) {
+                plugins.openPanel(route.pluginId, route.panelId)
+            }
+            PluginPanelScreen(
+                state = plugins.panelState,
+                pluginDir = plugins.pluginDir(route.pluginId),
+                onBack = onPop,
+                onRefresh = { plugins.openPanel(route.pluginId, route.panelId) },
+                onAction = plugins::dispatchPanelAction,
             )
         }
         secondaryEntry<AppRoute.Characters>(swipeDismiss, showTopBarBackButton) {
@@ -1955,6 +2033,9 @@ internal fun AppRoute.isSettingsDetailRoute(): Boolean = when (this) {
     AppRoute.ImageGenSettings,
     AppRoute.ImageGenGallery,
     AppRoute.Skills,
+    AppRoute.Plugins,
+    is AppRoute.PluginDetail,
+    is AppRoute.PluginPanel,
     AppRoute.ScheduledTasks,
     is AppRoute.ScheduledTaskDetail,
     is AppRoute.ScheduledTaskEditor,

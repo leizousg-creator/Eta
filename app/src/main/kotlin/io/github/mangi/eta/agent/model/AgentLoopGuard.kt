@@ -1,22 +1,27 @@
 package io.github.mangi.eta.agent.model
 
 import io.github.mangi.eta.agent.model.provider.AgentModelClient
+import io.github.mangi.eta.agent.question.UserQuestionItem
+import io.github.mangi.eta.agent.question.UserQuestionOption
+import io.github.mangi.eta.agent.question.UserQuestionPromptSpec
+import java.util.UUID
 import org.json.JSONObject
 
 /**
  * 单次 Agent run 的循环守卫。
  *
- * - 软提醒：每隔 [Config.softReminderRound] 轮把极短提示追加到近端 tool_result 尾部，
- *   不写入持久 transcript，也不中断执行（轮次本身没有硬上限，由模型自然结束、取消或错误终止）；
- * - 硬熔断：只有真正的死循环——连续失败、连续超时、重复相同失败调用——才优雅暂停，
- *   立即结束本轮并请用户拍板下一步（继续 / 只汇总 / 停止）。
+ * - 软提醒：仅在近端 tool_result 尾部追加极短提示，避免修改系统前缀击穿 KV Cache；
+ * - 硬熔断：连续失败、连续超时、重复相同失败调用或超过轮次上限时优雅暂停，
+ *   构造标准 [UserQuestionPromptSpec] 供用户单手拍板下一步。
  */
 internal class AgentLoopGuard(
     val config: Config = Config(),
+    private val promptIdFactory: () -> String = { "guard-${UUID.randomUUID()}" },
 ) {
     data class Config(
-        /** 每隔多少有效工具轮次在请求尾部提醒一次模型收敛；<=0 表示不按轮次提醒。 */
         val softReminderRound: Int = 18,
+        /** 0 表示不按轮次硬停（默认）；>0 时达到该轮次暂停。 */
+        val hardStopRound: Int = 0,
         val softConsecutiveFailures: Int = 2,
         val hardConsecutiveFailures: Int = 3,
         val hardConsecutiveTimeouts: Int = 2,
@@ -43,12 +48,14 @@ internal class AgentLoopGuard(
         data class HardStop(
             val reasonCode: String,
             val userSummary: String,
+            val questionSpec: UserQuestionPromptSpec,
         ) : GuardDecision
     }
 
     private var consecutiveFailedRounds = 0
     private var consecutiveTimeoutRounds = 0
     private var nonWorkRounds = 0
+    private var softRoundReminded = false
     private var softFailureRemindedForStreak = false
     private val repeatedFailureCounts = mutableMapOf<String, Int>()
 
@@ -124,15 +131,23 @@ internal class AgentLoopGuard(
                 lastFailure = repeated,
             )
         }
-        // 软刹车：同一连续失败阶段只提醒一次。
+        if (config.hardStopRound > 0 && effectiveRound >= config.hardStopRound) {
+            return hardStop(
+                reasonCode = REASON_MAX_ROUNDS,
+                round = effectiveRound,
+                headline = "已连续执行 $effectiveRound 轮工具调用，达到单轮安全上限",
+                lastFailure = lastFailure,
+            )
+        }
+
+        // 软刹车：同一连续失败阶段或指定轮次仅提醒一次。
         if (consecutiveFailedRounds == config.softConsecutiveFailures && !softFailureRemindedForStreak) {
             softFailureRemindedForStreak = true
             return GuardDecision.SoftRemind(
                 reasonCode = REASON_SOFT_CONSECUTIVE_FAILURES,
-                reminderText = "\n\n[Runtime 提醒] 工具已连续失败 $consecutiveFailedRounds 轮。请先停下来反思根因，换用不同方法，或直接向用户确认路径/前提，不要重复失败操作。",
+                reminderText = "\n\n[Runtime 提醒] 工具已连续失败 $consecutiveFailedRounds 轮。请先停下来反思根因，换用不同方法或调用 ask_user_question 向用户确认路径/前提，不要重复失败操作。",
             )
         }
-        // 轮次软提醒：每隔 softReminderRound 轮提醒一次，只提示收敛，绝不因轮次暂停或停止任务。
         val interval = config.softReminderRound
         if (interval > 0 && effectiveRound % interval == 0) {
             return GuardDecision.SoftRemind(
@@ -152,20 +167,43 @@ internal class AgentLoopGuard(
     ): GuardDecision {
         val detail = lastFailure?.let { obs ->
             val parts = buildList {
-                add("最近失败工具：`${obs.toolName}`")
+                add("最近失败工具：` ${obs.toolName} `".replace("` ", "`").replace(" `", "`"))
                 obs.errorCode?.takeIf { it.isNotBlank() }?.let { add("错误码 `$it`") }
                 obs.errorSummary?.takeIf { it.isNotBlank() }?.let { add(it) }
             }
             "\n- " + parts.joinToString(" · ")
         }.orEmpty()
-        val summary = "已自动暂停（第 $round 轮）：$headline。$detail\n\n" +
-            "还没有继续操作，也未丢弃当前进度。\n" +
-            "- 回复「继续」：沿用当前进度与上下文接着执行；\n" +
-            "- 回复「汇总」：不再调用工具，只整理目前已确认的信息；\n" +
-            "- 回复新条件或「停止」：按你的补充调整，或结束本次任务。"
+        val summary = "已自动暂停（第 $round 轮）：$headline。$detail\n\n请在下方选择下一步（继续执行 / 仅汇总 / 停止），或在「其他」中直接补充准确路径或纠偏说明。"
+        val spec = UserQuestionPromptSpec(
+            promptId = promptIdFactory(),
+            title = "执行已暂停，请确认下一步",
+            questions = listOf(
+                UserQuestionItem(
+                    id = "loop_guard_next_step",
+                    question = "$headline，希望我怎么处理？",
+                    multiSelect = false,
+                    options = listOf(
+                        UserQuestionOption(
+                            label = "继续执行（新一轮最多 ${config.hardStopRound} 轮）",
+                            description = "沿用当前进度与上下文继续排查处理",
+                            recommended = true,
+                        ),
+                        UserQuestionOption(
+                            label = "仅汇总目前已发现的信息",
+                            description = "不再调用工具，直接整理现有结论",
+                        ),
+                        UserQuestionOption(
+                            label = "停止当前任务",
+                            description = "结束本次操作，保留当前现场",
+                        ),
+                    ),
+                ),
+            ),
+        )
         return GuardDecision.HardStop(
             reasonCode = reasonCode,
             userSummary = summary,
+            questionSpec = spec,
         )
     }
 
@@ -173,6 +211,7 @@ internal class AgentLoopGuard(
         const val REASON_CONSECUTIVE_TIMEOUTS = "CONSECUTIVE_TIMEOUTS"
         const val REASON_CONSECUTIVE_FAILURES = "CONSECUTIVE_FAILURES"
         const val REASON_REPEATED_FAILURE = "REPEATED_FAILURE"
+        const val REASON_MAX_ROUNDS = "MAX_ROUNDS"
         const val REASON_SOFT_CONSECUTIVE_FAILURES = "SOFT_CONSECUTIVE_FAILURES"
         const val REASON_SOFT_MAX_ROUNDS = "SOFT_MAX_ROUNDS"
 
@@ -194,8 +233,8 @@ internal class AgentLoopGuard(
                 null
             }
             val timedOut = json?.optBoolean("timed_out", false) == true ||
-                code == "FILE_TIMEOUT" ||
                 code == "TIMEOUT" ||
+                code == "FILE_TIMEOUT" ||
                 exitCode == -2
             val rawMessage = json?.optString("message")?.trim().orEmpty()
                 .ifBlank { json?.optString("stderr")?.trim().orEmpty() }

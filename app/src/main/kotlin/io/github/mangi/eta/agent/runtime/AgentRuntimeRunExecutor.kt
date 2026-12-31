@@ -52,6 +52,8 @@ import io.github.mangi.eta.agent.skill.SkillLoader
 import io.github.mangi.eta.agent.skill.SkillRuntime
 import io.github.mangi.eta.agent.skill.PublicGitHubSkillSource
 import io.github.mangi.eta.agent.tool.AgentLocalTools
+import io.github.mangi.eta.agent.plugin.tool.PluginRunSnapshot
+import io.github.mangi.eta.agent.plugin.tool.PluginToolExecutor
 import io.github.mangi.eta.agent.tool.AgentToolRequirements
 import io.github.mangi.eta.agent.tool.AgentToolCapabilities
 import io.github.mangi.eta.agent.tool.PendingSkillConflictCapabilityParser
@@ -440,6 +442,9 @@ internal class AgentRuntimeRunExecutor(
                 includeScheduledSelfRunTools = !isMindPulseRun && scheduledRunContext != null,
                 includeImageGenTool = imageGenEnabled,
             )
+            val pluginSnapshot = PluginRunSnapshot.load(appContext)
+            pluginSnapshot.appendModelTools(runTools)
+            val pluginToolExecutor = PluginToolExecutor(appContext, pluginSnapshot)
             val scheduledToolFilter: ((JSONArray) -> JSONArray)? =
                 when {
                     pulseGate != null -> pulseGate::filterTools
@@ -554,7 +559,9 @@ internal class AgentRuntimeRunExecutor(
                 },
             )
             val baseRunToolExecutor = AgentModelClient.ToolExecutor { call ->
-                if (call.name in ImageGenToolCatalog.names) {
+                if (pluginToolExecutor.contains(call.name)) {
+                    pluginToolExecutor.execute(call)
+                } else if (call.name in ImageGenToolCatalog.names) {
                     if (!Prefs.isToolEnabled(call.name)) {
                         AgentModelClient.ToolResult(
                             JSONObject()

@@ -19,6 +19,16 @@
       "hasReferences": false,
       "hasAssets": false,
       "hasEvals": false
+    },
+    {
+      "id": "plugin-builder",
+      "name": "plugin-builder",
+      "description": "把网站或现有能力打包成 Eta 插件（含连接器、登录态与视图）。",
+      "assetPath": "builtin_skills/plugin-builder",
+      "hasScripts": false,
+      "hasReferences": false,
+      "hasAssets": false,
+      "hasEvals": false
     }
   ]
 }

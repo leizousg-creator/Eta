@@ -199,6 +199,10 @@ androidComponents {
     }
 }
 
+configurations.all {
+    exclude(group = "org.jetbrains.kotlin", module = "kotlin-stdlib-common")
+}
+
 dependencies {
     coreLibraryDesugaring(libs.desugar.jdk.libs.nio)
     implementation(libs.jsoup)
@@ -219,6 +223,7 @@ dependencies {
     implementation(libs.miuix.glass)
     implementation(libs.miuix.icons.symbol)
     implementation(libs.miuix.material)
+    implementation(libs.material.icons.extended)
     implementation(libs.miuix.nav)
     implementation(libs.miuix.preference)
     implementation(libs.androidx.navigationevent)

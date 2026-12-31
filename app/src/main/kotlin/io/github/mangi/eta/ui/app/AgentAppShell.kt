@@ -556,6 +556,7 @@ private fun titleForRoute(route: AppRoute?): String = when (route) {
     is AppRoute.ImageGenSettings -> stringResource(R.string.image_gen_settings_title)
     is AppRoute.ImageGenGallery -> stringResource(R.string.image_gen_gallery_title)
     is AppRoute.Skills -> stringResource(R.string.route_skills)
+    is AppRoute.Plugins, is AppRoute.PluginDetail, is AppRoute.PluginPanel -> stringResource(R.string.route_plugins)
     is AppRoute.ScheduledTasks -> stringResource(R.string.route_scheduled_tasks)
     is AppRoute.ScheduledTaskDetail -> stringResource(R.string.route_scheduled_task_detail)
     is AppRoute.ScheduledTaskEditor -> stringResource(

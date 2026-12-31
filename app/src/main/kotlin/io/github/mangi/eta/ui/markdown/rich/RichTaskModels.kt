@@ -20,16 +20,16 @@ internal enum class TaskStepState { Pending, Running, Completed, Failed }
 @Immutable
 internal data class TaskStepSpec(
     val title: String,
-    val detail: String?,
+    val detail: String? = null,
     val state: TaskStepState,
 )
 
 @Immutable
 internal data class TaskStatusSpec(
     val title: String,
-    val summary: String?,
-    val status: TaskStepState,
-    val progress: Float?,
+    val summary: String? = null,
+    val status: TaskStepState = TaskStepState.Running,
+    val progress: Float? = null,
     val steps: List<TaskStepSpec>,
 )
 

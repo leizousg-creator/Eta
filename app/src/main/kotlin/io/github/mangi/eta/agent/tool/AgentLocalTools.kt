@@ -1,5 +1,7 @@
 package io.github.mangi.eta.agent.tool
 
+import io.github.mangi.eta.agent.plugin.tool.PluginRunSnapshot
+import io.github.mangi.eta.agent.plugin.tool.PluginToolExecutor
 import io.github.mangi.eta.agent.question.AgentUserQuestionToolCatalog
 import io.github.mangi.eta.agent.question.UserQuestionToolExecutor
 import io.github.mangi.eta.data.promptkit.PromptKitTool
@@ -117,6 +119,8 @@ internal class AgentLocalTools(
 ) : AgentModelClient.ToolExecutor, AutoCloseable {
 
     private val closed = AtomicBoolean(false)
+    private val pluginToolsLazy = lazy { PluginToolExecutor(context, PluginRunSnapshot.load(context)) }
+    private val pluginTools: PluginToolExecutor get() = pluginToolsLazy.value
 
     @Volatile
     private var activeDisplayId: Int = Display.DEFAULT_DISPLAY
@@ -219,6 +223,7 @@ internal class AgentLocalTools(
         appFunctionsTool.close()
         rootCommandExecutor.close()
         skillTools.close()
+        if (pluginToolsLazy.isInitialized()) pluginToolsLazy.value.close()
         guiControl?.close()
     }
 
@@ -297,6 +302,9 @@ internal class AgentLocalTools(
                         ),
                     )
                 }
+            }
+            if (pluginTools.contains(effectiveName)) {
+                return@runCatching pluginTools.execute(toolCall.copy(name = effectiveName))
             }
             when (effectiveName) {
                 "get_current_context" -> textResult(DeviceContextTool.current(context))

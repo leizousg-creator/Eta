@@ -11,6 +11,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.lifecycleScope
 import io.github.mangi.eta.agent.browser.BrowserSessionRegistry
+import io.github.mangi.eta.agent.browser.BrowserViewportMode
 import io.github.mangi.eta.data.repository.AppearanceSettingsRepository
 import io.github.mangi.eta.ui.app.AgentAppTheme
 import kotlinx.coroutines.launch
@@ -26,6 +27,13 @@ class AgentBrowserActivity : ComponentActivity() {
         }
         enableEdgeToEdge()
         val session = BrowserSessionRegistry.get(sessionKey)
+        session.initialize(this)
+        intent.getStringExtra(EXTRA_INITIAL_URL)?.takeIf { it.isNotBlank() }?.let { url ->
+            session.navigateFromUser(this, url)
+        }
+        if (intent.getBooleanExtra(EXTRA_DESKTOP_MODE, false)) {
+            session.setViewportModeFromUser(this, BrowserViewportMode.DESKTOP)
+        }
         lifecycleScope.launch {
             val initialAppearance = AppearanceSettingsRepository.settings()
             setContent {
@@ -53,10 +61,21 @@ class AgentBrowserActivity : ComponentActivity() {
 
     companion object {
         private const val EXTRA_SESSION_KEY = "io.github.mangi.eta.extra.BROWSER_SESSION_KEY"
+        private const val EXTRA_INITIAL_URL = "io.github.mangi.eta.extra.BROWSER_INITIAL_URL"
+        private const val EXTRA_DESKTOP_MODE = "io.github.mangi.eta.extra.BROWSER_DESKTOP_MODE"
 
         fun createIntent(context: Context, sessionKey: String): Intent {
             require(sessionKey.isNotBlank())
             return Intent(context, AgentBrowserActivity::class.java).putExtra(EXTRA_SESSION_KEY, sessionKey)
         }
+
+        fun createLoginIntent(
+            context: Context,
+            sessionKey: String,
+            initialUrl: String,
+            desktopMode: Boolean = false,
+        ): Intent = createIntent(context, sessionKey)
+            .putExtra(EXTRA_INITIAL_URL, initialUrl)
+            .putExtra(EXTRA_DESKTOP_MODE, desktopMode)
     }
 }

@@ -92,7 +92,7 @@ class SkillRuntimeTest {
 
         assertFalse(retiredDir.exists())
         assertTrue(entries.none { it.id == "self-improving-agent" })
-        assertEquals(setOf("skill-creator", "skill-installer"), entries.map { it.id }.toSet())
+        assertEquals(setOf("skill-creator", "skill-installer", "plugin-builder"), entries.map { it.id }.toSet())
     }
 
     @Test

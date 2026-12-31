@@ -380,7 +380,7 @@ class AgentConsolidatedToolsTest {
         )
         val names = full.toolNames()
         // ETA-FORK: 本地多 browser_devtools 与 ask_user_question（提示词包工具单测不注入）。
-        assertEquals(62, names.size)
+        assertEquals(65, names.size)
         assertTrue("ask_user_question" in names)
         assertTrue(
             setOf(

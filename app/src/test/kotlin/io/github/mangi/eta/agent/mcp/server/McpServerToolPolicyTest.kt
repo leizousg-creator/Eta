@@ -28,6 +28,8 @@ class McpServerToolPolicyTest {
             "prompt_kit",
             // 交互式选择卡只面向本机聊天界面，不对外通过 MCP 暴露。
             "ask_user_question",
+            // 插件管理/校验/暂存与 Skills 管理同类，只在本机 Agent 内使用，不对外暴露。
+            "plugin_list", "plugin_validate", "plugin_stage_install",
         )
         val unclassified = AgentToolRequirements.toolNames - McpServerToolPolicy.classifiedToolNames - excluded
         assertEquals(emptySet<String>(), unclassified)

@@ -1807,6 +1807,11 @@ internal class AgentAppState(
         persistConversations()
     }
 
+    /** 插件页「让 AI 构建/修复」把提示词预填到当前输入框。 */
+    fun prefillDraft(text: String) {
+        updateCurrentConversation(homeState.copy(input = text), updateTimestamp = false)
+    }
+
     fun branchConversation(conversationId: String, messageId: String, draftText: String = homeState.input) {
         if (selectedConversationId != conversationId || branchingConversationId != null || persistencePaused ||
             !homeState.isConversationLoaded || homeState.isStreaming || homeState.isCompacting ||

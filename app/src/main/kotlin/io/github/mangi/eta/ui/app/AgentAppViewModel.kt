@@ -15,6 +15,7 @@ import io.github.mangi.eta.data.repository.RuntimeConfigRepository
 import io.github.mangi.eta.ui.state.AgentAppState
 import io.github.mangi.eta.ui.state.AgentConversationStore
 import io.github.mangi.eta.ui.state.AgentMemoryStore
+import io.github.mangi.eta.ui.state.AgentPluginsStore
 import io.github.mangi.eta.ui.state.AgentSkillsStore
 import io.github.mangi.eta.ui.state.PermissionHealthStore
 import kotlinx.coroutines.Dispatchers
@@ -43,6 +44,7 @@ internal class AgentAppViewModel(
         ),
     )
     val skills = AgentSkillsStore(application, viewModelScope)
+    val plugins = AgentPluginsStore(application, viewModelScope)
     val memory = AgentMemoryStore(application, viewModelScope)
     val permissionHealth = PermissionHealthStore(application, viewModelScope)
     private val terminalHost = TerminalSessionHost.get(application)
