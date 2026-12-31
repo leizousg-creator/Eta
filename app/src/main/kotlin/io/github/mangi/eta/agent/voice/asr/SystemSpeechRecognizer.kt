@@ -20,6 +20,9 @@ internal object SystemSpeechRecognizer {
     /** 供原生语音设置页展示：当前手机是否检测到可用的系统语音识别服务。 */
     fun inspectAvailability(context: Context): SystemAsrAvailability {
         val appContext = context.applicationContext
+        if (SpeechRecognizer.isOnDeviceRecognitionAvailable(appContext)) {
+            return SystemAsrAvailability(available = true, onDeviceOnly = true, serviceLabel = null)
+        }
         val external = runCatching { resolveExternalService(appContext) }.getOrNull()
         if (external != null) {
             val label = runCatching {
@@ -31,8 +34,7 @@ internal object SystemSpeechRecognizer {
             }.getOrDefault(external.packageName)
             return SystemAsrAvailability(available = true, onDeviceOnly = false, serviceLabel = label)
         }
-        val onDevice = runCatching { SpeechRecognizer.isOnDeviceRecognitionAvailable(appContext) }.getOrDefault(false)
-        return SystemAsrAvailability(available = onDevice, onDeviceOnly = onDevice, serviceLabel = null)
+        return SystemAsrAvailability(available = false, onDeviceOnly = false, serviceLabel = null)
     }
 
     /**
@@ -48,14 +50,10 @@ internal object SystemSpeechRecognizer {
     internal const val BIND_RECOGNITION_SERVICE = "android.permission.BIND_RECOGNITION_SERVICE"
     fun create(context: Context): SpeechRecognizer? {
         val appContext = context.applicationContext
-        resolveExternalService(appContext)?.let { component ->
-            return SpeechRecognizer.createSpeechRecognizer(appContext, component)
+        if (SpeechRecognizer.isOnDeviceRecognitionAvailable(appContext)) {
+            return SpeechRecognizer.createOnDeviceSpeechRecognizer(appContext)
         }
-        return if (SpeechRecognizer.isOnDeviceRecognitionAvailable(appContext)) {
-            SpeechRecognizer.createOnDeviceSpeechRecognizer(appContext)
-        } else {
-            null
-        }
+        return resolveExternalService(appContext)?.let { SpeechRecognizer.createSpeechRecognizer(appContext, it) }
     }
 
     internal fun resolveExternalService(context: Context): ComponentName? {
@@ -67,8 +65,24 @@ internal object SystemSpeechRecognizer {
             Intent(RecognitionService.SERVICE_INTERFACE),
             PackageManager.ResolveInfoFlags.of(PackageManager.MATCH_ALL.toLong()),
         )
-        return selectExternalService(services, context.packageName, configured)
+        // 不把录音交给用户没有配置过的任意第三方识别服务。
+        if (configured == null || configured.packageName == context.packageName) return null
+        if (configured == vivoCopilotRecognizer) {
+            val version = runCatching {
+                context.packageManager.getPackageInfo(configured.packageName, PackageManager.PackageInfoFlags.of(0)).longVersionCode
+            }.getOrNull()
+            if (isKnownStub(configured, version)) return null
+        }
+        return selectExternalService(services, context.packageName, configured)?.takeIf { it == configured }
     }
+
+    private val vivoCopilotRecognizer = ComponentName(
+        "com.vivo.ai.copilot", "com.vivo.ai.copilot.framework.wakeup.CopilotRecognitionService",
+    )
+
+    // 已核对 7.5.1.3：公开 RecognitionService 不执行识别，也不发任何回调。
+    internal fun isKnownStub(component: ComponentName, version: Long?): Boolean =
+        component == vivoCopilotRecognizer && version == 7050103L
 
     internal fun selectExternalService(
         services: List<ResolveInfo>,
@@ -80,8 +94,9 @@ internal object SystemSpeechRecognizer {
         services: List<ResolveInfo>,
         ownPackage: String,
         configured: ComponentName?,
-    ): List<ComponentName> = services
-            .asSequence()
+    ): List<ComponentName> {
+        if (configured == null) return emptyList()
+        return services.asSequence()
             .mapNotNull { it.serviceInfo }
             .filter {
                 it.packageName != ownPackage && it.exported && it.enabled &&
@@ -101,6 +116,7 @@ internal object SystemSpeechRecognizer {
             )
             .map { ComponentName(it.packageName, it.name) }
             .toList()
+    }
 
     private const val VOICE_RECOGNITION_SERVICE = "voice_recognition_service"
 

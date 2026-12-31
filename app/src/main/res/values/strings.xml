@@ -1834,7 +1834,8 @@
   <string name="speech_system_asr_connection_note">Phone voice recognition needs no API key. Make sure microphone permission is granted and a system recognition service is enabled.</string>
   <string name="speech_system_tts_connection_note">Phone voice output needs no API key; it reads through the current default text-to-speech engine.</string>
   <string name="speech_system_tts_delivery_note">Speech rate and pitch apply to the system text-to-speech engine only.</string>
-  <string name="voice_i18n_system_asr_unavailable">No system speech recognition service is available on this phone. Enable one in system settings or switch to a cloud service.</string>
+  <string name="voice_i18n_system_asr_unavailable">No usable system speech recognition engine found. Check the system voice input settings.</string>
+  <string name="voice_i18n_progress_starting_native">Starting system speech recognition…</string>
   <string name="voice_i18n_system_asr_audio_error">System audio error. Check whether the microphone is occupied.</string>
   <string name="voice_i18n_system_asr_permission">Microphone permission is missing; cannot start system speech recognition.</string>
   <string name="voice_i18n_system_asr_network">The system speech service network connection failed. Try again later.</string>

@@ -1,18 +1,14 @@
 package io.github.mangi.eta.agent.voice.asr
 
-import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
-import android.provider.Settings
 import android.speech.RecognitionListener
-import android.speech.RecognitionService
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import io.github.mangi.eta.R
 import io.github.mangi.eta.agent.voice.audio.SpeechErrorCode
 import io.github.mangi.eta.agent.voice.audio.SpeechFailure
-import io.github.mangi.eta.core.AndroidAgentLogger
 import io.github.mangi.eta.core.AppStrings
 import io.github.mangi.eta.data.model.SpeechSettings
 import java.util.Locale
@@ -26,23 +22,7 @@ internal interface SystemSpeechControl {
     fun cancel()
 }
 
-private data class SystemAsrCandidate(
-    val label: String,
-    val create: () -> SpeechRecognizer?,
-)
-
-private data class SystemAsrAttempt(
-    val label: String,
-    val failure: SpeechFailure,
-)
-
-/**
- * 手机原生语音识别（免 API Key）：直接调用系统内置或已安装的语音识别服务。
- *
- * 结果只在本机引擎与当前会话之间流转，不经过 Eta 的云端转写接口。
- * vivo 上系统默认的 CopilotRecognitionService 可能绑定成功却始终不调用 onReadyForSpeech，
- * 此时按同样的 Intent 依次尝试本机其余可绑定识别服务，避免长按一直停在「正在连接」。
- */
+/** 使用 Android 的设备端或系统配置的语音识别服务，不调用 Eta 云端转写。 */
 internal suspend fun recognizeSystemSpeech(
     context: Context,
     settings: SpeechSettings,
@@ -55,17 +35,10 @@ internal suspend fun recognizeSystemSpeech(
     onRecognizing: () -> Unit,
 ): String = withTimeout(90_000L) {
     withContext(Dispatchers.Main.immediate) {
-        val appContext = context.applicationContext
-        val candidates = buildSystemAsrCandidates(appContext)
-        if (candidates.isEmpty()) {
-            throw SpeechFailure(
-                SpeechErrorCode.CONFIGURATION,
-                AppStrings.get(
-                    R.string.voice_i18n_system_asr_unavailable,
-                    "当前手机未检测到可用的系统语音识别服务，请在系统设置中启用语音输入服务或切换云端服务",
-                ),
-            )
-        }
+        val recognizer = SystemSpeechRecognizer.create(context) ?: throw SpeechFailure(
+            SpeechErrorCode.CONFIGURATION,
+            AppStrings.get(R.string.voice_i18n_system_asr_unavailable, "未找到可用的系统语音识别引擎"),
+        )
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
@@ -81,90 +54,24 @@ internal suspend fun recognizeSystemSpeech(
                 putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, silence)
             }
         }
-        if (candidates.size > 1) {
-            AndroidAgentLogger.warn("Eta system ASR candidates: ${candidates.joinToString { it.label }}")
-        }
-        val attempts = mutableListOf<SystemAsrAttempt>()
-        for (candidate in candidates) {
-            val recognizer = runCatching { candidate.create() }.getOrNull()
-            if (recognizer == null) {
-                attempts += SystemAsrAttempt(candidate.label, mapSystemAsrError(SpeechRecognizer.ERROR_CLIENT))
-                continue
-            }
-            val result = runSystemAsrSession(
-                recognizer,
-                intent,
-                endpointSilenceMs,
-                onControl,
-                shouldStop,
-                onReady,
-                onLevel,
-                onPreview,
-                onRecognizing,
-            )
-            when (result) {
-                is SystemAsrResult.Success -> return@withContext result.text
-                is SystemAsrResult.Failure -> {
-                    AndroidAgentLogger.warn("Eta system ASR candidate failed: ${candidate.label} code=${result.failure.code}")
-                    attempts += SystemAsrAttempt(candidate.label, result.failure)
-                }
-            }
-        }
-        AndroidAgentLogger.warn(
-            "Eta system ASR all candidates failed: " +
-                attempts.joinToString { it.label + "=" + it.failure.code },
-        )
-        throw attempts.lastOrNull()?.failure ?: SpeechFailure(
-            SpeechErrorCode.SERVER,
-            AppStrings.get(R.string.voice_i18n_system_asr_failed_code, "系统语音识别失败（错误码 %1\$d）").format(SpeechRecognizer.ERROR_CLIENT),
-        )
+        runSystemAsrSession(recognizer, intent, onControl, shouldStop, onReady, onLevel, onPreview, onRecognizing)
     }
-}
-
-private fun buildSystemAsrCandidates(context: Context): List<SystemAsrCandidate> {
-    val configured = Settings.Secure.getString(
-        context.contentResolver,
-        "voice_recognition_service",
-    )?.let(ComponentName::unflattenFromString)
-    val ordered = SystemSpeechRecognizer.resolveExternalServiceOrder(
-        context.packageManager.queryIntentServices(
-            Intent(RecognitionService.SERVICE_INTERFACE),
-            android.content.pm.PackageManager.ResolveInfoFlags.of(android.content.pm.PackageManager.MATCH_ALL.toLong()),
-        ),
-        context.packageName,
-        configured,
-    )
-    val candidates = ordered.map { component ->
-        SystemAsrCandidate(component.flattenToString()) {
-            SpeechRecognizer.createSpeechRecognizer(context, component)
-        }
-    }.toMutableList()
-    if (SpeechRecognizer.isOnDeviceRecognitionAvailable(context)) {
-        candidates += SystemAsrCandidate("on-device") { SpeechRecognizer.createOnDeviceSpeechRecognizer(context) }
-    }
-    return candidates
-}
-
-private sealed interface SystemAsrResult {
-    data class Success(val text: String) : SystemAsrResult
-    data class Failure(val failure: SpeechFailure) : SystemAsrResult
 }
 
 private suspend fun runSystemAsrSession(
     recognizer: SpeechRecognizer,
     intent: Intent,
-    endpointSilenceMs: Int,
     onControl: (SystemSpeechControl) -> Unit,
     shouldStop: () -> Boolean,
     onReady: () -> Unit,
     onLevel: (Float) -> Unit,
     onPreview: (String) -> Unit,
     onRecognizing: () -> Unit,
-): SystemAsrResult {
-    val outcome = CompletableDeferred<SystemAsrResult>()
+): String {
+    val outcome = CompletableDeferred<String>()
+    val startup = CompletableDeferred<Unit>()
     var lastPartial = ""
     var destroyed = false
-    var ready = false
 
     fun destroyRecognizer() {
         if (destroyed) return
@@ -179,6 +86,7 @@ private suspend fun runSystemAsrSession(
         }
 
         override fun cancel() {
+            startup.cancel()
             outcome.cancel()
             destroyRecognizer()
         }
@@ -188,7 +96,7 @@ private suspend fun runSystemAsrSession(
     recognizer.setRecognitionListener(object : RecognitionListener {
         override fun onReadyForSpeech(params: Bundle?) {
             if (!outcome.isActive) return
-            ready = true
+            if (!startup.complete(Unit)) return
             onReady()
             if (shouldStop()) {
                 runCatching { recognizer.stopListening() }
@@ -214,10 +122,12 @@ private suspend fun runSystemAsrSession(
             val recoverableNoSpeech = error == SpeechRecognizer.ERROR_NO_MATCH ||
                 error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT
             if (recoverableNoSpeech && lastPartial.isNotBlank()) {
-                outcome.complete(SystemAsrResult.Success(lastPartial))
+                outcome.complete(lastPartial)
+                startup.complete(Unit)
                 return
             }
-            outcome.complete(SystemAsrResult.Failure(mapSystemAsrError(error)))
+            outcome.completeExceptionally(mapSystemAsrError(error))
+            startup.complete(Unit)
         }
 
         override fun onResults(results: Bundle?) {
@@ -227,7 +137,8 @@ private suspend fun runSystemAsrSession(
                 ?.firstOrNull { it.isNotBlank() }
                 ?.trim()
                 .orEmpty()
-            outcome.complete(SystemAsrResult.Success(best.ifBlank { lastPartial }))
+            outcome.complete(best.ifBlank { lastPartial })
+            startup.complete(Unit)
         }
 
         override fun onPartialResults(partialResults: Bundle?) {
@@ -248,17 +159,11 @@ private suspend fun runSystemAsrSession(
 
     try {
         recognizer.startListening(intent)
-        withTimeout(SystemVoiceDiagnosticsController.START_TIMEOUT_MS) {
-            while (!ready && outcome.isActive) {
-                kotlinx.coroutines.delay(50)
-            }
-        }
-        if (!ready) throw SpeechFailure(
-            SpeechErrorCode.TIMEOUT,
-            AppStrings.get(R.string.speech_diag_start_timeout, "引擎未及时响应，测试已停止"),
-        )
+        withTimeout(SystemVoiceDiagnosticsController.START_TIMEOUT_MS) { startup.await() }
         return outcome.await()
     } finally {
+        startup.cancel()
+        outcome.cancel()
         destroyRecognizer()
     }
 }

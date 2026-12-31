@@ -73,15 +73,36 @@ class SystemSpeechRecognizerTest {
         assertEquals("android.permission.BIND_RECOGNITION_SERVICE", SystemSpeechRecognizer.BIND_RECOGNITION_SERVICE)
     }
 
-    @Test fun serviceWithOfficialBindPermissionIsSelectedWhenUnconfigured() {
-        val component = ComponentName("com.vivo.ai.copilot", "CopilotRecognitionService")
-        assertEquals(
-            component,
-            SystemSpeechRecognizer.selectExternalService(
-                listOf(service(component.packageName, component.className, permission = SystemSpeechRecognizer.BIND_RECOGNITION_SERVICE)),
-                "io.github.mangi.eta",
-                null,
-            ),
-        )
+    @Test fun knownVivoPlaceholderIsSkippedOnlyForInspectedVersion() {
+        val component = ComponentName("com.vivo.ai.copilot", "com.vivo.ai.copilot.framework.wakeup.CopilotRecognitionService")
+        assertEquals(true, SystemSpeechRecognizer.isKnownStub(component, 7050103L))
+        assertEquals(false, SystemSpeechRecognizer.isKnownStub(component, 7050104L))
+        assertEquals(false, SystemSpeechRecognizer.isKnownStub(component, null))
+        assertEquals(false, SystemSpeechRecognizer.isKnownStub(ComponentName("other", component.className), 7050103L))
+    }
+
+    @Test fun serviceOrderingKeepsExplicitlyConfiguredComponentFirst() {
+        val configured = ComponentName("third.party", "Configured")
+        val system = service("android.speech", "System", permission = SystemSpeechRecognizer.BIND_RECOGNITION_SERVICE).apply {
+            serviceInfo.applicationInfo.flags = ApplicationInfo.FLAG_SYSTEM
+        }
+        assertEquals(configured, SystemSpeechRecognizer.resolveExternalServiceOrder(
+            listOf(system, service(configured.packageName, configured.className, permission = SystemSpeechRecognizer.BIND_RECOGNITION_SERVICE)),
+            "io.github.mangi.eta", configured,
+        ).first())
+    }
+
+    @Test fun noDefaultRecognitionServiceDoesNotSelectArbitraryInstalledService() {
+        assertNull(SystemSpeechRecognizer.resolveExternalServiceOrder(
+            listOf(service("com.vivo.ai.copilot", "CopilotRecognitionService", permission = SystemSpeechRecognizer.BIND_RECOGNITION_SERVICE)),
+            "io.github.mangi.eta", null,
+        ).firstOrNull())
+    }
+
+    @Test fun configuredServiceCanBeSelectedWithoutPermissionWhenExplicit() {
+        val component = ComponentName("com.google.android.tts", "GoogleTTSRecognitionService")
+        assertEquals(component, SystemSpeechRecognizer.selectExternalService(
+            listOf(service(component.packageName, component.className)), "io.github.mangi.eta", component,
+        ))
     }
 }

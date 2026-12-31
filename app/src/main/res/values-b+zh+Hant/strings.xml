@@ -1810,7 +1810,8 @@
   <string name="speech_system_asr_connection_note">手機原生語音辨識不需要 API Key；請確認已授予麥克風權限並啟用系統辨識服務。</string>
   <string name="speech_system_tts_connection_note">手機原生語音播報不需要 API Key，直接呼叫目前預設文字轉語音引擎朗讀。</string>
   <string name="speech_system_tts_delivery_note">語速與音調僅作用於系統文字轉語音引擎。</string>
-  <string name="voice_i18n_system_asr_unavailable">目前手機未偵測到可用的系統語音辨識服務，請在系統設定中啟用語音輸入服務或切換雲端服務</string>
+  <string name="voice_i18n_system_asr_unavailable">未找到可用的系統語音辨識引擎，請檢查系統語音輸入設定。</string>
+  <string name="voice_i18n_progress_starting_native">正在啟動系統語音辨識</string>
   <string name="voice_i18n_system_asr_audio_error">系統錄音異常，請檢查麥克風是否被佔用</string>
   <string name="voice_i18n_system_asr_permission">缺少麥克風權限，無法啟動系統語音辨識</string>
   <string name="voice_i18n_system_asr_network">系統語音服務網路連線失敗，請稍後重試</string>

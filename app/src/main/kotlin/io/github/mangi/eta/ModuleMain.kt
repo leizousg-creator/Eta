@@ -14,7 +14,6 @@ import io.github.mangi.eta.hook.aimemory.ColorOsMemoryHooks
 import io.github.mangi.eta.hook.colordirect.ColorDirectHooks
 import io.github.mangi.eta.hook.google.GoogleAppHooks
 import io.github.mangi.eta.hook.vivo.VivoIslandNotifyBridge
-import io.github.mangi.eta.hook.vivo.VivoNativeAsrBridge
 import io.github.mangi.eta.hook.vivo.island.VivoIslandBridge
 import io.github.mangi.eta.hook.google.GoogleEligibilityHooks
 import io.github.mangi.eta.hook.hyperos.HyperOsLauncherHooks
@@ -123,7 +122,6 @@ class ModuleMain : XposedModule() {
             ModuleConfig.VIVO_COPILOT_PACKAGE -> {
                 if (isCurrentPackageProcess(ModuleConfig.VIVO_COPILOT_PACKAGE)) {
                     recordInstallation(VivoIslandNotifyBridge.install(this, logger, param.classLoader))
-                    recordInstallation(VivoNativeAsrBridge.install(this, logger, param.classLoader))
                 }
             }
         }

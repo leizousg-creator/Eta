@@ -92,7 +92,7 @@ internal class SpeechInputController(
         mutableState.value = SpeechInputState(
             phase = EtaSpeechPhase.STARTING,
             progress = if (nativeAsr) {
-                AppStrings.get(R.string.voice_i18n_progress_listening_tap_done, "正在聆听，点击完成结束")
+                AppStrings.get(R.string.voice_i18n_progress_starting_native, "正在启动系统语音识别")
             } else {
                 AppStrings.get(R.string.voice_i18n_progress_connecting, "正在连接")
             },
@@ -103,7 +103,7 @@ internal class SpeechInputController(
                 val rawConfig = settings ?: loadSettings()
                 if (rawConfig.asr == AsrProvider.PHONE_NATIVE && mutableState.value.phase == EtaSpeechPhase.STARTING) {
                     mutableState.value = mutableState.value.copy(
-                        progress = AppStrings.get(R.string.voice_i18n_progress_listening_tap_done, "正在聆听，点击完成结束"),
+                        progress = AppStrings.get(R.string.voice_i18n_progress_starting_native, "正在启动系统语音识别"),
                     )
                 }
                 if (!rawConfig.recognitionEnabled) return@launch
